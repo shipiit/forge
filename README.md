@@ -644,6 +644,10 @@ opening an issue. Run `npm test` before pushing — and feel free to let Forge r
 > `main` is protected: every change lands via PR, ShipIT Forge auto-reviews it (security + code), and a
 > maintainer gives the final approval.
 
+## 🔗 Related projects
+
+- [**SHIPIT Agent**](https://github.com/shipiit/shipit_agent) — a clean, open-source Python runtime for building tool-using AI agents.
+
 ## License
 
 [MIT](./LICENSE) © Rahul Raj
