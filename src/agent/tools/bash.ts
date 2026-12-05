@@ -7,9 +7,10 @@ const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_OUTPUT_CHARS = 30_000;
 
 /**
- * Command substrings that are refused outright. This is a defense-in-depth guard
- * in addition to running the worker inside a container in production. It blocks
- * destructive resets and outbound network tools (sandbox runs offline by default).
+ * Command substrings that are refused outright. A best-effort guard against
+ * obvious destructive and outbound commands, not a boundary: quoting or another
+ * interpreter gets past it, and the network is NOT disabled. What keeps the
+ * server's secrets out of reach is `commandEnv`, not this list.
  */
 const DENY_PATTERNS: RegExp[] = [
   /\brm\s+-rf\s+\/(?:\s|$)/, // rm -rf /
@@ -20,6 +21,23 @@ const DENY_PATTERNS: RegExp[] = [
   /:\(\)\s*\{.*\};:/, // fork bomb
   /\bgit\s+push\b/, // pushing is done explicitly by the workspace layer, not the agent
 ];
+
+/**
+ * The environment a workspace command sees: enough to install and test, none of
+ * the server's secrets. The command runs code from the repository (install
+ * scripts, its test suite), so it gets an allowlist, never `process.env`.
+ */
+export function commandEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const keep = [
+    'PATH', 'HOME', 'USER', 'SHELL', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL', 'TZ', 'TERM', 'CI',
+    'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS',
+    'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy',
+    'JAVA_HOME', 'GOROOT', 'GOPATH', 'CARGO_HOME', 'RUSTUP_HOME',
+  ];
+  const out: Record<string, string> = { GIT_TERMINAL_PROMPT: '0' };
+  for (const k of keep) if (env[k]) out[k] = env[k]!;
+  return out;
+}
 
 export interface RunBashOptions {
   timeoutMs?: number;
@@ -49,7 +67,8 @@ export async function runCommand(
     reject: false,
     detached: true,
     maxBuffer: 10 * 1024 * 1024,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    env: commandEnv(),
+    extendEnv: false,
   });
 
   let timedOut = false;
@@ -87,8 +106,8 @@ export const runBash: Tool = {
   spec: {
     name: 'run_bash',
     description:
-      'Run a shell command in the workspace. Network is disabled and destructive/outbound ' +
-      'commands are blocked. Returns exit code and combined stdout/stderr.',
+      'Run a shell command in the workspace. Do not run destructive or outbound network ' +
+      'commands; obvious ones are refused. Returns exit code and combined stdout/stderr.',
     parameters: {
       type: 'object',
       properties: {

@@ -42,6 +42,37 @@ describe('run_bash', () => {
     expect(out[0]).toMatchObject({ isError: true });
     expect((out[0] as { content: string }).content).toMatch(/refused by sandbox/);
   });
+
+  describe('environment', () => {
+    const secrets = ['PRIVATE_KEY', 'WEBHOOK_SECRET', 'GITHUB_TOKEN', 'ANTHROPIC_API_KEY', 'INPUT_PRIVATE-KEY'];
+    const saved: Record<string, string | undefined> = {};
+    beforeEach(() => {
+      for (const k of secrets) {
+        saved[k] = process.env[k];
+        process.env[k] = `leak-${k}`;
+      }
+    });
+    afterEach(() => {
+      for (const k of secrets) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
+    });
+
+    it('does not hand the server secrets to the command', async () => {
+      const out = await runBash.run({ command: `printenv ${secrets.map((k) => `'${k}'`).join(' ')}` }, ctx);
+      const text = (out[0] as { text: string }).text;
+      expect(text).not.toContain('leak-');
+      expect(text).toContain('exit_code: 1'); // printenv: none of them is set
+    });
+
+    it('keeps what a build needs to run', async () => {
+      const out = await runBash.run({ command: 'printenv PATH; printenv GIT_TERMINAL_PROMPT' }, ctx);
+      const text = (out[0] as { text: string }).text;
+      expect(text).toContain(process.env.PATH!);
+      expect(text).toMatch(/^0$/m);
+    });
+  });
 });
 
 describe('run_tests detection', () => {

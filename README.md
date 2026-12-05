@@ -559,8 +559,8 @@ issue / PR event ─▶ Probot webhook ─▶ clone repo (sandbox)
 - **Provider layer** (`src/providers`) — one `LLMClient` interface; adapters normalize chat +
   tool-calling + images for Anthropic, Vertex Gemini, OpenAI, Bedrock. Swap providers with one env var.
 - **Tools** (`src/agent/tools`) — `read_file`, `write_file`, `edit_file`, `multi_edit`, `list_dir`,
-  `glob`, `read_image`, `search`, `git_history`, `run_bash` (sandboxed: allow/deny, timeout, no
-  network), `run_tests` (auto-detected).
+  `glob`, `read_image`, `search`, `git_history`, `run_bash` (denylist, timeout, an allowlisted
+  environment with none of the server's secrets; the network is not blocked), `run_tests` (auto-detected).
 - **Agent loop** (`src/agent/loop.ts`) — chat → tool calls → results → repeat, with retries,
   iteration + token limits, and a repo-map for fast orientation.
 - **Scanners** (`src/scan`) — four deterministic passes that run *before* the model and cost no tokens:
