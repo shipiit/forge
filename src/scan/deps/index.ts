@@ -25,7 +25,7 @@ const REGISTRY_TARBALL = /^https:\/\/[^/]+\/.*\/-\/[^/]+\.tgz(?:[?#].*)?$/;
  * The lockfile as it was at `base`: its text, '' when it did not exist there,
  * or undefined when the base commit itself cannot be had.
  */
-async function baseText(cwd: string, base: string, file: string): Promise<string | undefined> {
+async function baseText(cwd: string, base: string, file: string, gitEnv?: Record<string, string>): Promise<string | undefined> {
   const has = async () => {
     try {
       await execa('git', ['cat-file', '-e', `${base}^{commit}`], { cwd, timeout: 15_000 });
@@ -37,7 +37,7 @@ async function baseText(cwd: string, base: string, file: string): Promise<string
   if (!(await has())) {
     // A shallow clone of the head does not have the base commit. Fetch just it.
     try {
-      await execa('git', ['fetch', '--depth=1', '--no-tags', 'origin', base], { cwd, timeout: 30_000 });
+      await execa('git', ['fetch', '--depth=1', '--no-tags', 'origin', base], { cwd, env: gitEnv, timeout: 30_000 });
     } catch {
       return undefined;
     }
@@ -201,7 +201,7 @@ export function depsScanner(opts: DepsScannerOptions = {}): Scanner {
 
       for (const f of files) {
         const deps = parseLockfile(f.path, f.text);
-        const before = ctx.base ? await baseText(ctx.cwd, ctx.base, f.path) : undefined;
+        const before = ctx.base ? await baseText(ctx.cwd, ctx.base, f.path, ctx.gitEnv) : undefined;
         const baseDeps = before === undefined ? undefined : parseLockfile(f.path, before);
         const baseKeys = new Set(baseDeps?.map(depKey));
         const baseByName = baseDeps && new Map<string, Dep[]>();

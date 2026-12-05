@@ -1,8 +1,9 @@
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execa } from 'execa';
 import { simpleGit, type SimpleGit } from 'simple-git';
-import { cloneUrl } from './host.js';
+import { cloneUrl, resolveHost, type GitHubHost } from './host.js';
 
 export interface RepoRef {
   owner: string;
@@ -21,16 +22,37 @@ export interface RepoRef {
 export interface Workspace {
   dir: string;
   git: SimpleGit;
+  /**
+   * Environment for a git command that talks to the host (fetch, push). It
+   * carries the installation token, which is held here, in memory, and never in
+   * the checkout. Absent on a workspace that was not cloned from the host.
+   */
+  remoteEnv?: Record<string, string>;
   cleanup(): Promise<void>;
 }
 
 /**
- * Build an authenticated clone URL using a GitHub App installation token.
- * The host comes from the resolved GitHub host, so this works unchanged against
- * a self-hosted GitHub Enterprise Server instance.
+ * Environment that authenticates one git command to the host with an
+ * installation token.
+ *
+ * The token used to ride in the origin URL, which git writes to .git/config —
+ * and every command the agent runs, and the repository's own install and test
+ * commands, run in that directory. `git remote get-url origin` printed it.
+ * Passed as GIT_CONFIG_* it exists only for the command that needs it, is
+ * scoped to the host so a redirect elsewhere is not sent it, and is not on the
+ * command line where `ps` would show it to every process on the machine.
  */
-export function authCloneUrl(owner: string, repo: string, token: string): string {
-  return cloneUrl(owner, repo, token);
+export function gitAuthEnv(token: string, host: GitHubHost = resolveHost()): Record<string, string> {
+  // Append to configuration the operator may already pass this way.
+  const n = Number.parseInt(process.env.GIT_CONFIG_COUNT ?? '', 10) || 0;
+  const basic = Buffer.from(`x-access-token:${token}`).toString('base64');
+  return {
+    GIT_CONFIG_COUNT: String(n + 1),
+    [`GIT_CONFIG_KEY_${n}`]: `http.https://${host.host}/.extraheader`,
+    [`GIT_CONFIG_VALUE_${n}`]: `Authorization: Basic ${basic}`,
+    // A rejected token fails the command instead of waiting on a prompt.
+    GIT_TERMINAL_PROMPT: '0',
+  };
 }
 
 /**
@@ -39,20 +61,20 @@ export function authCloneUrl(owner: string, repo: string, token: string): string
  */
 export async function cloneRepo(repoRef: RepoRef, token: string): Promise<Workspace> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), `forge-ws-${repoRef.repo}-`));
-  const git = simpleGit();
-  await git.clone(authCloneUrl(repoRef.owner, repoRef.repo, token), dir, [
-    '--depth',
-    '50',
-    '--branch',
-    repoRef.ref,
-  ]);
+  const remoteEnv = gitAuthEnv(token);
+  // execa rather than simple-git for the commands that reach the host:
+  // simple-git refuses GIT_CONFIG_COUNT in the environment outright.
+  await execa('git', ['clone', '--depth', '50', '--branch', repoRef.ref, '--', cloneUrl(repoRef.owner, repoRef.repo), dir], {
+    env: remoteEnv,
+  });
   const repoGit = simpleGit(dir);
-  if (repoRef.pull !== undefined) await checkoutPull(repoGit, repoRef.pull);
+  if (repoRef.pull !== undefined) await checkoutPull(dir, repoRef.pull, remoteEnv);
   await repoGit.addConfig('user.name', process.env.FORGE_DISPLAY_NAME || 'ShipIT Forge');
   await repoGit.addConfig('user.email', process.env.FORGE_GIT_EMAIL || 'forge@users.noreply.github.com');
   return {
     dir,
     git: repoGit,
+    remoteEnv,
     async cleanup() {
       await fs.rm(dir, { recursive: true, force: true });
     },
@@ -60,10 +82,10 @@ export async function cloneRepo(repoRef: RepoRef, token: string): Promise<Worksp
 }
 
 /** Check out a pull request's head as GitHub publishes it, fork or not. */
-export async function checkoutPull(git: SimpleGit, pull: number): Promise<void> {
+export async function checkoutPull(dir: string, pull: number, remoteEnv?: Record<string, string>): Promise<void> {
   if (!Number.isInteger(pull) || pull <= 0) throw new Error(`not a pull request number: ${pull}`);
-  await git.raw(['fetch', '--depth', '50', '--no-tags', 'origin', `+refs/pull/${pull}/head`]);
-  await git.raw(['checkout', '--detach', 'FETCH_HEAD']);
+  await execa('git', ['fetch', '--depth', '50', '--no-tags', 'origin', `+refs/pull/${pull}/head`], { cwd: dir, env: remoteEnv });
+  await simpleGit(dir).raw(['checkout', '--detach', 'FETCH_HEAD']);
 }
 
 /** Create and check out a new branch in the workspace. */
@@ -83,9 +105,9 @@ export async function commitAll(ws: Workspace, message: string): Promise<boolean
   return true;
 }
 
-/** Push the given branch to origin (origin already carries the auth token). */
+/** Push the given branch to origin, authenticated for this command only. */
 export async function pushBranch(ws: Workspace, branch: string): Promise<void> {
-  await ws.git.push(['-u', 'origin', branch]);
+  await execa('git', ['push', '-u', 'origin', '--', branch], { cwd: ws.dir, env: ws.remoteEnv });
 }
 
 /**

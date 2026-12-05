@@ -97,13 +97,13 @@ describe('checking out a pull request', () => {
 
     const clone = path.join(root, 'clone');
     await git(root, 'clone', '-q', '--depth', '50', '--branch', 'main', `file://${upstream}`, clone);
-    await checkoutPull(simpleGit(clone), 7);
+    await checkoutPull(clone, 7);
     expect(await fs.readFile(path.join(clone, 'a.txt'), 'utf8')).toBe('from the fork');
     // The base branch is still there to read trusted instructions from.
     expect((await git(clone, 'show', 'main:a.txt')).stdout).toBe('ours');
   });
 
   it.each([0, -1, 1.5, Number.NaN])('refuses %s as a pull request number', async (n) => {
-    await expect(checkoutPull(simpleGit(root), n)).rejects.toThrow('not a pull request number');
+    await expect(checkoutPull(root, n)).rejects.toThrow('not a pull request number');
   });
 });

@@ -20,12 +20,15 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map((d) => fs.rm(d, { recursive: true, force: true })));
 });
 
+/** Stands in for the per-command credential the real clone holds. */
+const remoteEnv = { GIT_CONFIG_COUNT: '1' };
+
 const port: WorkspacePort = {
   async clone() {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'forge-base-'));
     dirs.push(dir);
     await fs.writeFile(path.join(dir, 'package-lock.json'), '{}');
-    return { dir, git: {} as never, cleanup: async () => {} } as Workspace;
+    return { dir, git: {} as never, remoteEnv, cleanup: async () => {} } as Workspace;
   },
   async createBranch() {},
   async commitAll() { return false; },
@@ -35,15 +38,18 @@ const port: WorkspacePort = {
 };
 
 /** A scanner that only records the base it was given. */
-function recorder(): { scanner: Scanner; bases: Array<string | undefined> } {
+function recorder(): { scanner: Scanner; bases: Array<string | undefined>; envs: unknown[] } {
   const bases: Array<string | undefined> = [];
+  const envs: unknown[] = [];
   return {
     bases,
+    envs,
     scanner: {
       name: 'deps',
       handles: () => true,
       scan: (_f, ctx) => {
         bases.push(ctx.base);
+        envs.push(ctx.gitEnv);
         return [];
       },
     },
@@ -114,5 +120,15 @@ describe('the base commit reaches the scanners', () => {
     const { scanner, bases } = recorder();
     await handlePrReview(deps(octokit(async () => ({ data: pr })), scanner), { owner: 'o', repo: 'r', pullNumber: 5 });
     expect(bases).toEqual(['basesha']);
+  });
+
+  // The checkout's origin carries no credential, so fetching a private
+  // repository's base commit needs the workspace's own.
+  it('with what it needs to fetch the base commit', async () => {
+    const scan = recorder();
+    await handleScan(deps(octokit(async () => ({ data: pr })), scan.scanner), { owner: 'o', repo: 'r', issueNumber: 5, pullNumber: 5, ref: 'feature' });
+    const review = recorder();
+    await handlePrReview(deps(octokit(async () => ({ data: pr })), review.scanner), { owner: 'o', repo: 'r', pullNumber: 5 });
+    expect([...scan.envs, ...review.envs]).toEqual([remoteEnv, remoteEnv]);
   });
 });

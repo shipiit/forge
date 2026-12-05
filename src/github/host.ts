@@ -68,7 +68,11 @@ export function octokitOptions(host: GitHubHost = resolveHost()): { baseUrl?: st
   return host.isEnterprise ? { baseUrl: host.apiBaseUrl } : {};
 }
 
-/** Build an authenticated clone URL for the active host. */
-export function cloneUrl(owner: string, repo: string, token: string, host: GitHubHost = resolveHost()): string {
-  return `https://x-access-token:${token}@${host.host}/${owner}/${repo}.git`;
+/**
+ * Build a clone URL for the active host. Without a token it carries no
+ * credential, which is what a workspace's origin must be: git writes the URL
+ * into .git/config, where every command run in the checkout can read it.
+ */
+export function cloneUrl(owner: string, repo: string, token?: string, host: GitHubHost = resolveHost()): string {
+  return `https://${token ? `x-access-token:${token}@` : ''}${host.host}/${owner}/${repo}.git`;
 }

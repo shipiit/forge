@@ -28,6 +28,12 @@ export interface ScanContext {
    * change introduced rather than everything the file already contained.
    */
   base?: string;
+  /**
+   * Environment for a git command that has to fetch from the host. The
+   * checkout's origin carries no credential, so without it a private
+   * repository's base commit cannot be had.
+   */
+  gitEnv?: Record<string, string>;
 }
 
 export interface Scanner {
