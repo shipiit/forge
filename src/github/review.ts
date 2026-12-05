@@ -229,17 +229,35 @@ export function parseDiffLineText(diff: string): Map<string, Map<number, string>
   const map = new Map<string, Map<number, string>>();
   let file: string | null = null;
   let newLine = 0;
+  // Lines the current hunk still has to show, from its `@@` header. Inside a
+  // hunk every line is content: an added line `++ ../x` is printed as
+  // `+++ ../x`, and taking that for a file header lets a pull request name any
+  // path on the host as one of its changed files.
+  let oldLeft = 0;
+  let newLeft = 0;
   for (const raw of diff.split('\n')) {
-    if (raw.startsWith('+++ ')) {
+    if (raw.startsWith('diff --git ')) {
+      oldLeft = newLeft = 0;
+      continue;
+    }
+    if (oldLeft <= 0 && newLeft <= 0 && raw.startsWith('+++ ')) {
       const p = raw.slice(4).replace(/^b\//, '').trim();
       file = p === '/dev/null' ? null : p;
       if (file && !map.has(file)) map.set(file, new Map());
       continue;
     }
-    const hunk = raw.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    const hunk = raw.match(/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
     if (hunk) {
-      newLine = Number(hunk[1]);
+      oldLeft = Number(hunk[1] ?? 1);
+      newLine = Number(hunk[2]);
+      newLeft = Number(hunk[3] ?? 1);
       continue;
+    }
+    if (raw.startsWith('+')) newLeft--;
+    else if (raw.startsWith('-')) oldLeft--;
+    else if (raw.startsWith(' ') || raw === '') {
+      oldLeft--;
+      newLeft--;
     }
     if (!file) continue;
     if (raw.startsWith('+') || raw.startsWith(' ') || raw === '') {
@@ -350,43 +368,17 @@ export function anchorLine(
 }
 
 export function parseDiffValidLines(diff: string): Map<string, Set<number>> {
-  const map = new Map<string, Set<number>>();
-  let file: string | null = null;
-  let newLine = 0;
-  for (const raw of diff.split('\n')) {
-    if (raw.startsWith('+++ ')) {
-      const p = raw.slice(4).replace(/^b\//, '').trim();
-      file = p === '/dev/null' ? null : p;
-      if (file && !map.has(file)) map.set(file, new Set());
-      continue;
-    }
-    const hunk = raw.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
-    if (hunk) {
-      newLine = Number(hunk[1]);
-      continue;
-    }
-    if (!file) continue;
-    if (raw.startsWith('+')) {
-      map.get(file)!.add(newLine);
-      newLine++;
-    } else if (raw.startsWith('-')) {
-      // removed line: does not advance the new-file counter
-    } else if (raw.startsWith(' ') || raw === '') {
-      map.get(file)!.add(newLine);
-      newLine++;
-    }
-  }
-  return map;
+  return new Map([...parseDiffLineText(diff)].map(([file, lines]) => [file, new Set(lines.keys())]));
 }
 
-/** The set of files touched by a unified diff (new-side paths). */
+/**
+ * The set of files touched by a unified diff (new-side paths).
+ *
+ * The same walk as the line parsers, so a content line that reads like a
+ * header is not mistaken for one here either.
+ */
 export function changedFiles(diff: string): string[] {
-  const files = new Set<string>();
-  for (const m of diff.matchAll(/^\+\+\+ (?:b\/)?(.+)$/gm)) {
-    const p = m[1]!.trim();
-    if (p && p !== '/dev/null') files.add(p);
-  }
-  return [...files];
+  return [...parseDiffLineText(diff).keys()];
 }
 
 /**
