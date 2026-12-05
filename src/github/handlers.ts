@@ -83,7 +83,7 @@ import {
 } from './review.js';
 import { parseSarif } from './sarif.js';
 import { redactSecrets } from '../util/resilience.js';
-import { collectFiles, inTestFile, mergeFindings, runScanners, SCANNERS, type Scanner } from '../scan/index.js';
+import { collectFiles, inTestFile, mergeFindings, resolveInside, runScanners, SCANNERS, type Scanner } from '../scan/index.js';
 import { MAX_READ_CHARS } from '../agent/tools/fs.js';
 import type { ContentPart } from '../providers/types.js';
 import { blocking, renderReviewAck, renderReviewDone, renderScanReport, type BlockLevel } from '../scan/report.js';
@@ -300,7 +300,7 @@ function watch(
  * Past the budget the remaining files are named rather than included, so the
  * agent knows to read them and knows they were not hidden from it.
  */
-async function seedChangedFiles(
+export async function seedChangedFiles(
   cwd: string,
   diff: string,
   log: (m: string) => void,
@@ -319,11 +319,15 @@ async function seedChangedFiles(
       skipped.push(rel);
       continue;
     }
+    // Only what is really inside the checkout: the path and any symlink it
+    // names both come from the pull request.
+    const abs = await resolveInside(cwd, rel);
+    if (!abs) continue; // deleted by this change, or not in the workspace
     let text: string;
     try {
-      text = await fs.readFile(path.join(cwd, rel), 'utf8');
+      text = await fs.readFile(abs, 'utf8');
     } catch {
-      continue; // deleted by this change, or binary — the diff already says so
+      continue; // binary or unreadable — the diff already says so
     }
     const room = Math.min(PER_FILE, TOTAL - used);
     const clipped = text.length > room ? `${text.slice(0, room)}\n… [truncated — use read_file with offset for the rest]` : text;

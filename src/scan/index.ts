@@ -100,6 +100,27 @@ export async function collectFiles(cwd: string, only?: Set<string>, limit = 4000
 }
 
 /**
+ * The real path of a workspace file, or undefined when it is not inside.
+ *
+ * A changed path comes from the pull request, so it is untrusted twice over:
+ * its name can climb out with `../`, and the file it names can be a symlink
+ * the pull request added, pointing anywhere on the host. Both are resolved
+ * before the answer is given, so a path that leaves the workspace by either
+ * route is never read. Missing files are undefined too.
+ */
+export async function resolveInside(cwd: string, rel: string): Promise<string | undefined> {
+  try {
+    const root = await fs.realpath(cwd);
+    const abs = await fs.realpath(path.resolve(root, rel));
+    const back = path.relative(root, abs);
+    if (!back || back === '..' || back.startsWith(`..${path.sep}`) || path.isAbsolute(back)) return undefined;
+    return abs;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Run every scanner over every file it handles.
  *
  * Never throws: a scanner that trips over one unusual file must not take the
@@ -117,7 +138,8 @@ export async function runScanners(ctx: ScanContext, scanners: Scanner[] = SCANNE
     let text: string;
     let size: number;
     try {
-      const abs = path.join(ctx.cwd, rel);
+      const abs = await resolveInside(ctx.cwd, rel);
+      if (!abs) continue;
       const stat = await fs.stat(abs);
       size = stat.size;
       const limit = applicable.some((s) => s.scanAll) ? MAX_WHOLE_FILE_BYTES : MAX_BYTES;
