@@ -1024,7 +1024,7 @@ async function doPrReview(
     // so it spends its turns judging whether those are reachable rather than
     // rediscovering a key it would have read past anyway.
     const all = await runScanners(
-      { cwd: ws.dir, only: new Set(parseDiffValidLines(diff).keys()), base: prRes.data.base?.sha },
+      { cwd: ws.dir, only: new Set(parseDiffValidLines(diff).keys()), base: prRes.data.base?.sha, gitEnv: ws.remoteEnv },
       deps.scanners,
     );
 
@@ -1492,7 +1492,7 @@ async function doScan(
     const base = args.baseSha ?? pr?.data.base?.sha;
 
     const files = await collectFiles(ws.dir, changed);
-    const findings = await runScanners({ cwd: ws.dir, only: changed, base }, deps.scanners);
+    const findings = await runScanners({ cwd: ws.dir, only: changed, base, gitEnv: ws.remoteEnv }, deps.scanners);
     deps.run?.findings(findings);
     log(
       `scan: ${findings.length} finding(s) across ${files.length} ${changed ? 'changed file(s)' : 'file(s)'}`,
