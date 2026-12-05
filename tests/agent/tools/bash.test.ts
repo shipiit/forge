@@ -43,6 +43,26 @@ describe('run_bash', () => {
     expect((out[0] as { content: string }).content).toMatch(/refused by sandbox/);
   });
 
+  it.each(['c""url --version', "c''url --version", 'c\\url --version', 'w"g"et --version', 'git -C . push', 'git --no-pager push origin main', 'git -c core.x=y push'])(
+    'refuses a denylisted command hidden behind quoting or git options: %s',
+    async (command) => {
+      const out = await runBash.run({ command }, ctx);
+      expect(out[0]).toMatchObject({ isError: true });
+      expect((out[0] as { content: string }).content).toMatch(/refused by sandbox/);
+    },
+  );
+
+  it('still runs git commands whose arguments merely mention push', async () => {
+    const out = await runBash.run({ command: "git log --grep push -n 1 2>/dev/null; echo 'curling is a sport'" }, ctx);
+    expect(out[0]).not.toMatchObject({ isError: true });
+  });
+
+  it('checks a long run of git options without hanging', async () => {
+    const started = Date.now();
+    await runBash.run({ command: `git${' -C'.repeat(60)} status 2>/dev/null; true` }, ctx);
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
   describe('environment', () => {
     const secrets = ['PRIVATE_KEY', 'WEBHOOK_SECRET', 'GITHUB_TOKEN', 'ANTHROPIC_API_KEY', 'INPUT_PRIVATE-KEY'];
     const saved: Record<string, string | undefined> = {};

@@ -8,9 +8,11 @@ const MAX_OUTPUT_CHARS = 30_000;
 
 /**
  * Command substrings that are refused outright. A best-effort guard against
- * obvious destructive and outbound commands, not a boundary: quoting or another
- * interpreter gets past it, and the network is NOT disabled. What keeps the
- * server's secrets out of reach is `commandEnv`, not this list.
+ * obvious destructive and outbound commands, not a boundary: another
+ * interpreter (`node -e`, `python3`) gets past it, and the network is NOT
+ * disabled. What keeps the server's secrets out of reach is `commandEnv`, not
+ * this list. Patterns are matched against the command with its quotes and
+ * backslashes removed too, since the shell joins `c""url` back into `curl`.
  */
 const DENY_PATTERNS: RegExp[] = [
   /\brm\s+-rf\s+\/(?:\s|$)/, // rm -rf /
@@ -19,8 +21,17 @@ const DENY_PATTERNS: RegExp[] = [
   /\bssh\b|\bscp\b/,
   /\b(shutdown|reboot|mkfs|dd)\b/,
   /:\(\)\s*\{.*\};:/, // fork bomb
-  /\bgit\s+push\b/, // pushing is done explicitly by the workspace layer, not the agent
+  // pushing is done explicitly by the workspace layer, not the agent; git's own
+  // options (`-C .`, `-c k=v`, `--no-pager`, `-p`) may sit between `git` and
+  // `push`. The alternatives must not overlap, or `git -C -C -C …` backtracks
+  // exponentially.
+  /\bgit(?:\s+-[Cc]\s+\S+|\s+--[\w-]+(?:=\S+)?|\s+-[pP])*\s+push\b/,
 ];
+
+function refused(command: string): boolean {
+  const unquoted = command.replace(/["'\\]/g, '');
+  return DENY_PATTERNS.some((pat) => pat.test(command) || pat.test(unquoted));
+}
 
 /**
  * The environment a workspace command sees: enough to install and test, none of
@@ -49,10 +60,8 @@ export async function runCommand(
   ctx: ToolContext,
   opts: RunBashOptions = {},
 ): Promise<ContentPart[]> {
-  for (const pat of DENY_PATTERNS) {
-    if (pat.test(command)) {
-      return [{ type: 'tool_result', toolCallId: '', content: `Command refused by sandbox policy: ${command}`, isError: true }];
-    }
+  if (refused(command)) {
+    return [{ type: 'tool_result', toolCallId: '', content: `Command refused by sandbox policy: ${command}`, isError: true }];
   }
 
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
