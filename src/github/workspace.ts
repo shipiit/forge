@@ -1,8 +1,8 @@
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { simpleGit, type SimpleGit } from 'simple-git';
-import { cloneUrl } from './host.js';
+import { simpleGit, type SimpleGit, type SimpleGitOptions } from 'simple-git';
+import { cloneUrl, resolveHost } from './host.js';
 
 export interface RepoRef {
   owner: string;
@@ -25,12 +25,43 @@ export interface Workspace {
 }
 
 /**
- * Build an authenticated clone URL using a GitHub App installation token.
- * The host comes from the resolved GitHub host, so this works unchanged against
- * a self-hosted GitHub Enterprise Server instance.
+ * Where each workspace's installation token lives: in memory, and nowhere else.
+ *
+ * The agent runs shell commands in the clone, so nothing in the clone may hold
+ * the token — not the origin URL in .git/config, which is where a token in the
+ * clone URL ends up and where `git remote -v` prints it from. The server's own
+ * clone, fetch and push get it through {@link authedGit} instead.
  */
-export function authCloneUrl(owner: string, repo: string, token: string): string {
-  return cloneUrl(owner, repo, token);
+const credentials = new WeakMap<Workspace, { url: string; token: string }>();
+
+/**
+ * A git that sends the installation token to the GitHub host, for one command.
+ *
+ * The token travels as an extra header set through the environment, so it is
+ * never written to disk or put on a command line. The header is scoped to the
+ * host, and git matches that scope after applying any `url.*.insteadOf`, so a
+ * remote rewritten to point elsewhere does not get it. Hooks are switched off:
+ * a hook planted in the clone would otherwise run with this environment.
+ * The ambient variables simple-git guards (GIT_*, editors, pagers) are
+ * dropped, as simple-git itself drops them from every other command.
+ */
+function authedGit(dir: string | undefined, token: string, options: Partial<SimpleGitOptions> = {}): SimpleGit {
+  const header = `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`;
+  const auth = {
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_CONFIG_COUNT: '2',
+    GIT_CONFIG_KEY_0: `http.https://${resolveHost().host}/.extraheader`,
+    GIT_CONFIG_VALUE_0: header,
+    GIT_CONFIG_KEY_1: 'core.hooksPath',
+    GIT_CONFIG_VALUE_1: '/dev/null',
+  };
+  const ambient = Object.entries(process.env).filter(([k]) => !/^(git_|(editor|pager|visual|prefix|ssh_askpass)$)/i.test(k));
+  return simpleGit({
+    ...options,
+    ...(dir ? { baseDir: dir } : {}),
+    allowEnvironment: Object.keys(auth),
+    unsafe: { allowUnsafeConfigEnvCount: true, allowUnsafeHooksPath: true },
+  }).env({ ...Object.fromEntries(ambient), ...auth });
 }
 
 /**
@@ -39,24 +70,38 @@ export function authCloneUrl(owner: string, repo: string, token: string): string
  */
 export async function cloneRepo(repoRef: RepoRef, token: string): Promise<Workspace> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), `forge-ws-${repoRef.repo}-`));
-  const git = simpleGit();
-  await git.clone(authCloneUrl(repoRef.owner, repoRef.repo, token), dir, [
-    '--depth',
-    '50',
-    '--branch',
-    repoRef.ref,
-  ]);
+  const url = cloneUrl(repoRef.owner, repoRef.repo);
+  await authedGit(undefined, token).clone(url, dir, ['--depth', '50', '--branch', repoRef.ref]);
   const repoGit = simpleGit(dir);
-  if (repoRef.pull !== undefined) await checkoutPull(repoGit, repoRef.pull);
+  if (repoRef.pull !== undefined) await checkoutPull(authedGit(dir, token), repoRef.pull);
   await repoGit.addConfig('user.name', process.env.FORGE_DISPLAY_NAME || 'ShipIT Forge');
   await repoGit.addConfig('user.email', process.env.FORGE_GIT_EMAIL || 'forge@users.noreply.github.com');
-  return {
+  const ws: Workspace = {
     dir,
     git: repoGit,
     async cleanup() {
       await fs.rm(dir, { recursive: true, force: true });
     },
   };
+  credentials.set(ws, { url, token });
+  return ws;
+}
+
+function credentialsFor(ws: Workspace): { url: string; token: string } {
+  const c = credentials.get(ws);
+  if (!c) throw new Error(`no credentials for the workspace at ${ws.dir}: only a workspace from cloneRepo can fetch or push`);
+  return c;
+}
+
+/**
+ * Fetch one commit or ref into the workspace, authenticated, from the
+ * repository it was cloned from — e.g. a pull request's base, which a shallow
+ * clone of the head does not have.
+ */
+export async function fetchRef(ws: Workspace, ref: string): Promise<void> {
+  if (!isSafeRef(ref)) throw new Error(`not a ref we will fetch: ${JSON.stringify(ref)}`);
+  const { url, token } = credentialsFor(ws);
+  await authedGit(ws.dir, token, { timeout: { block: 30_000 } }).raw(['fetch', '--depth=1', '--no-tags', url, ref]);
 }
 
 /** Check out a pull request's head as GitHub publishes it, fork or not. */
@@ -83,9 +128,15 @@ export async function commitAll(ws: Workspace, message: string): Promise<boolean
   return true;
 }
 
-/** Push the given branch to origin (origin already carries the auth token). */
+/**
+ * Push the given branch to the repository the workspace was cloned from.
+ *
+ * To that URL, not to `origin`: the agent has had the clone to itself, and
+ * where `origin` points is something it can change.
+ */
 export async function pushBranch(ws: Workspace, branch: string): Promise<void> {
-  await ws.git.push(['-u', 'origin', branch]);
+  const { url, token } = credentialsFor(ws);
+  await authedGit(ws.dir, token).raw(['push', url, `refs/heads/${branch}:refs/heads/${branch}`]);
 }
 
 /**

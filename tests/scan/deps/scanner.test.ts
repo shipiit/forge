@@ -256,6 +256,32 @@ describe('the base commit in a real review clone', () => {
       await fs.rm(clone, { recursive: true, force: true });
     }
   });
+
+  it('is fetched the way the caller says, when origin carries no credentials to fetch it with', async () => {
+    const base = await commit({ 'package-lock.json': lock({ old: { version: '1.0.0' } }) });
+    await commit({ 'package-lock.json': lock({ old: { version: '1.0.0' }, added: { version: '1.0.0' } }) });
+    const bare = `${dir}.git`;
+    await execa('git', ['clone', '-q', '--bare', dir, bare]);
+    await execa('git', ['config', 'uploadpack.allowReachableSHA1InWant', 'true'], { cwd: bare });
+    const clone = `${dir}-clone`;
+    await execa('git', ['clone', '-q', '--depth', '1', `file://${bare}`, clone]);
+    // Origin answers nobody, as a private repository does without the token.
+    await execa('git', ['remote', 'set-url', 'origin', `file://${dir}-nowhere.git`], { cwd: clone });
+    const fetched: string[] = [];
+    const fetchBase = async (ref: string) => {
+      fetched.push(ref);
+      await execa('git', ['fetch', '-q', '--depth=1', `file://${bare}`, ref], { cwd: clone });
+    };
+    try {
+      const { fetch, asked } = osv({});
+      await runScanners({ cwd: clone, only: new Set(['package-lock.json']), base, fetch: fetchBase }, [depsScanner({ fetch })]);
+      expect(fetched).toEqual([base]);
+      expect(asked).toEqual(['added@1.0.0']);
+    } finally {
+      await fs.rm(bare, { recursive: true, force: true });
+      await fs.rm(clone, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('the version it tells you to move to', () => {
