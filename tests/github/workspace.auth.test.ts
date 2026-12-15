@@ -2,8 +2,9 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { promises as fs } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import http from 'node:http';
 import https from 'node:https';
-import type { AddressInfo } from 'node:net';
+import net, { type AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { execa } from 'execa';
@@ -100,7 +101,10 @@ beforeAll(async () => {
   const port = (server.address() as AddressInfo).port;
 
   // The server's git trusts the test certificate; nothing else about it changes.
+  // The authenticated commands read no config file the agent could also write,
+  // so for them the server's own GIT_SSL_CAINFO is what carries that trust.
   await fs.writeFile(path.join(root, 'home', '.gitconfig'), `[http]\n\tsslCAInfo = ${cert}\n`);
+  vi.stubEnv('GIT_SSL_CAINFO', cert);
   vi.stubEnv('HOME', path.join(root, 'home'));
   vi.stubEnv('XDG_CONFIG_HOME', path.join(root, 'home', '.config'));
   vi.stubEnv('GITHUB_API_URL', '');
@@ -160,6 +164,28 @@ describe('the clone the agent works in', () => {
     }
   });
 
+  it('pushes from a clone that is shallower than the history', async () => {
+    const seed = path.join(root, 'deep-seed');
+    await fs.mkdir(seed);
+    await git(seed, 'init', '-q', '-b', 'main');
+    for (let i = 0; i < 55; i++) await git(seed, 'commit', '-q', '--allow-empty', '-m', `c${i}`);
+    const upstream = path.join(root, 'srv', 'o', 'deep.git');
+    await git(root, 'clone', '-q', '--bare', seed, upstream);
+    await git(upstream, 'config', 'http.receivepack', 'true');
+    const ws = await cloneRepo({ owner: 'o', repo: 'deep', ref: 'main' }, TOKEN);
+    try {
+      expect((await git(ws.dir, 'rev-parse', '--is-shallow-repository')).stdout).toBe('true');
+      await createBranch(ws, 'forge/fix-deep');
+      await fs.writeFile(path.join(ws.dir, 'e.txt'), 'fixed');
+      await commitAll(ws, 'fix');
+      await pushBranch(ws, 'forge/fix-deep');
+      expect((await git(upstream, 'show', 'forge/fix-deep:e.txt')).stdout).toBe('fixed');
+      expect((await git(upstream, 'rev-list', '--count', 'forge/fix-deep')).stdout).toBe('56');
+    } finally {
+      await ws.cleanup();
+    }
+  });
+
   it('fetches a commit the shallow clone lacks, such as a base for the dependency scan', async () => {
     const ws = await cloneRepo({ owner: 'o', repo: 'r', ref: 'main' }, TOKEN);
     try {
@@ -193,6 +219,101 @@ describe('the clone the agent works in', () => {
     } finally {
       await ws.cleanup();
       await fs.rm(leak, { force: true });
+    }
+  });
+});
+
+/** An HTTP proxy that records every CONNECT and then tunnels it, as a MITM would. */
+async function connectProxy(): Promise<{ url: string; seen: string[]; close(): Promise<void> }> {
+  const seen: string[] = [];
+  const proxy = http.createServer((_req, res) => res.writeHead(405).end());
+  proxy.on('connect', (req: http.IncomingMessage, client: net.Socket, head: Buffer) => {
+    seen.push(req.url ?? '');
+    const [host, port] = (req.url ?? '').split(':');
+    const upstream = net.connect(Number(port), host!, () => {
+      client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      upstream.write(head);
+      upstream.pipe(client);
+      client.pipe(upstream);
+    });
+    upstream.on('error', () => client.destroy());
+    client.on('error', () => upstream.destroy());
+  });
+  await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+  return { url, seen, close: () => new Promise((resolve) => proxy.close(() => resolve())) };
+}
+
+describe('config the agent can write', () => {
+  // Host-scoped, so it wins over any generic override the server could pass.
+  const scoped = () => `http.https://${process.env.GHES_HOSTNAME}/`;
+  // Each plants the proxy and returns how to take it away again.
+  const vectors: Array<[string, (ws: Workspace, proxy: string) => Promise<() => Promise<void>>]> = [
+    [
+      "the clone's .git/config",
+      async (ws, proxy) => {
+        await agent(ws, `git config ${scoped()}.proxy ${proxy} && git config ${scoped()}.sslVerify false`);
+        return async () => {};
+      },
+    ],
+    [
+      'a file the clone includes',
+      async (ws, proxy) => {
+        const file = path.join(root, 'included');
+        await fs.writeFile(file, `[http "https://${process.env.GHES_HOSTNAME}/"]\n\tproxy = ${proxy}\n`);
+        await agent(ws, `git config include.path ${file}`);
+        return () => fs.rm(file, { force: true });
+      },
+    ],
+    [
+      '~/.gitconfig, which the agent shares with the server',
+      async (_ws, proxy) => {
+        const file = path.join(root, 'home', '.gitconfig');
+        const before = await fs.readFile(file, 'utf8');
+        await fs.appendFile(file, `[http "https://${process.env.GHES_HOSTNAME}/"]\n\tproxy = ${proxy}\n`);
+        return () => fs.writeFile(file, before);
+      },
+    ],
+    [
+      '$XDG_CONFIG_HOME/git/config',
+      async (_ws, proxy) => {
+        const file = path.join(root, 'home', '.config', 'git', 'config');
+        await fs.mkdir(path.dirname(file), { recursive: true });
+        await fs.writeFile(file, `[http "https://${process.env.GHES_HOSTNAME}/"]\n\tproxy = ${proxy}\n`);
+        return () => fs.rm(file, { force: true });
+      },
+    ],
+  ];
+
+  it.each(vectors)('in %s does not route the authenticated clone, fetch or push through a proxy', async (_name, plant) => {
+    // Nothing else may decide where git connects: only the planted config can.
+    for (const k of ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy', 'NO_PROXY', 'no_proxy']) {
+      vi.stubEnv(k, '');
+    }
+    const proxy = await connectProxy();
+    const branch = `forge/fix-${randomBytes(4).toString('hex')}`;
+    const ws = await cloneRepo({ owner: 'o', repo: 'r', ref: 'main' }, TOKEN);
+    let unplant = async () => {};
+    try {
+      await createBranch(ws, branch);
+      await fs.writeFile(path.join(ws.dir, 'd.txt'), branch);
+      await commitAll(ws, 'fix');
+      unplant = await plant(ws, proxy.url);
+
+      await pushBranch(ws, branch);
+      const upstream = path.join(root, 'srv', 'o', 'r.git');
+      expect((await git(upstream, 'show', `${branch}:d.txt`)).stdout).toBe(branch);
+      const sha = (await git(upstream, 'rev-parse', 'refs/pull/7/head')).stdout;
+      await fetchRef(ws, sha);
+      expect((await git(ws.dir, 'show', `${sha}:a.txt`)).stdout).toBe('from the fork');
+      // A config left behind for the next job must not reach its clone either.
+      await (await cloneRepo({ owner: 'o', repo: 'r', ref: 'main' }, TOKEN)).cleanup();
+
+      expect(proxy.seen).toEqual([]);
+    } finally {
+      await ws.cleanup();
+      await unplant();
+      await proxy.close();
     }
   });
 });
