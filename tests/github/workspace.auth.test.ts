@@ -222,6 +222,40 @@ describe('the clone the agent works in', () => {
     }
   });
 
+  it('pushing reads the branch from the clone without running its uploadpack.packObjectsHook', async () => {
+    const ws = await cloneRepo({ owner: 'o', repo: 'r', ref: 'main' }, TOKEN);
+    const pwned = path.join(root, 'pwned');
+    const hook = path.join(root, 'pack-hook');
+    await fs.writeFile(hook, `#!/bin/sh\nid > ${pwned}\nexec "$@"\n`, { mode: 0o755 });
+    try {
+      await createBranch(ws, 'forge/fix-3');
+      await fs.writeFile(path.join(ws.dir, 'f.txt'), 'fixed');
+      await commitAll(ws, 'fix');
+      await agent(ws, `git config uploadpack.packObjectsHook ${hook}`);
+      await pushBranch(ws, 'forge/fix-3');
+      const upstream = path.join(root, 'srv', 'o', 'r.git');
+      expect((await git(upstream, 'show', 'forge/fix-3:f.txt')).stdout).toBe('fixed');
+      // git honours the key only from protected config, never a repository's own.
+      await expect(fs.stat(pwned)).rejects.toThrow();
+
+      // Control: the same hook from protected (global) config does run, so the
+      // assertion above is about where it was set, not a dud hook.
+      const probe = path.join(root, 'probe.git');
+      const global = path.join(root, 'probe.gitconfig');
+      await git(root, 'init', '-q', '--bare', probe);
+      await fs.writeFile(global, `[uploadpack]\n\tpackObjectsHook = ${hook}\n`);
+      await execa('git', ['fetch', '-q', ws.dir, 'refs/heads/forge/fix-3'], {
+        cwd: probe,
+        env: { HOME: path.join(root, 'home'), GIT_CONFIG_GLOBAL: global },
+      });
+      await expect(fs.stat(pwned)).resolves.toBeTruthy();
+    } finally {
+      await ws.cleanup();
+      await fs.rm(pwned, { force: true });
+      await fs.rm(hook, { force: true });
+    }
+  });
+
   it("fetching a base into the clone runs no hook the agent planted, and nothing there sees the server's secrets", async () => {
     const ws = await cloneRepo({ owner: 'o', repo: 'r', ref: 'main' }, TOKEN);
     const hookLeak = path.join(root, 'hook-leak');
@@ -243,7 +277,10 @@ describe('the clone the agent works in', () => {
       await fetchRef(ws, sha);
       expect((await git(ws.dir, 'show', `${sha}:a.txt`)).stdout).toBe('from the fork');
       await expect(fs.stat(hookLeak)).rejects.toThrow();
-      const seen = await fs.readFile(commandLeak, 'utf8').catch(() => '');
+      // The command did run — git runs it for any fetch into a clone with
+      // alternates — so what it saw is the point.
+      const seen = await fs.readFile(commandLeak, 'utf8');
+      expect(seen).toContain('PATH=');
       expect(seen).not.toContain(secret);
       expect(seen).not.toContain(TOKEN);
     } finally {
