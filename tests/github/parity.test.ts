@@ -121,8 +121,8 @@ describe('GitHub Enterprise Server host resolution', () => {
 
   it('builds a clone URL for the active host', () => {
     const ghes = resolveHost({ GHES_HOSTNAME: 'github.example.com' } as NodeJS.ProcessEnv);
-    expect(cloneUrl('o', 'r', 'tok', ghes)).toBe('https://x-access-token:tok@github.example.com/o/r.git');
-    expect(cloneUrl('o', 'r', 'tok', resolveHost({} as NodeJS.ProcessEnv))).toContain('@github.com/');
+    expect(cloneUrl('o', 'r', ghes)).toBe('https://github.example.com/o/r.git');
+    expect(cloneUrl('o', 'r', resolveHost({} as NodeJS.ProcessEnv))).toBe('https://github.com/o/r.git');
   });
 });
 
