@@ -34,16 +34,19 @@ const port: WorkspacePort = {
   async commitSubjects() { return ''; },
 };
 
-/** A scanner that only records the base it was given. */
-function recorder(): { scanner: Scanner; bases: Array<string | undefined> } {
+/** A scanner that only records the base it was given, and whether it can fetch it. */
+function recorder(): { scanner: Scanner; bases: Array<string | undefined>; fetches: boolean[] } {
   const bases: Array<string | undefined> = [];
+  const fetches: boolean[] = [];
   return {
     bases,
+    fetches,
     scanner: {
       name: 'deps',
       handles: () => true,
       scan: (_f, ctx) => {
         bases.push(ctx.base);
+        fetches.push(typeof ctx.fetch === 'function');
         return [];
       },
     },
@@ -114,5 +117,15 @@ describe('the base commit reaches the scanners', () => {
     const { scanner, bases } = recorder();
     await handlePrReview(deps(octokit(async () => ({ data: pr })), scanner), { owner: 'o', repo: 'r', pullNumber: 5 });
     expect(bases).toEqual(['basesha']);
+  });
+
+  // The clone's remote has no token in it, so a private repository's base can
+  // only be fetched through the workspace's own credentials.
+  it('with a way to fetch it that carries the credentials, on both paths', async () => {
+    const scan = recorder();
+    await handleScan(deps(octokit(async () => ({ data: pr })), scan.scanner), { owner: 'o', repo: 'r', issueNumber: 5, pullNumber: 5, ref: 'feature' });
+    const review = recorder();
+    await handlePrReview(deps(octokit(async () => ({ data: pr })), review.scanner), { owner: 'o', repo: 'r', pullNumber: 5 });
+    expect([...scan.fetches, ...review.fetches]).toEqual([true, true]);
   });
 });

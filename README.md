@@ -122,7 +122,9 @@ being merged into, so a pull request cannot rewrite the instructions it is revie
 ### 🏢 For teams
 
 - **Whole-organization rollout** — the App installs once across every repo; the Action needs no server at all.
-- **GitHub Enterprise Server** — set `GHES_HOSTNAME` and everything else is identical.
+- **GitHub Enterprise Server** — set `GHES_HOSTNAME` and everything else is identical. If its certificate
+  comes from a private CA, set `GIT_SSL_CAINFO`: Forge's authenticated git does not read `~/.gitconfig`
+  or `/etc/gitconfig`.
 - **Repo instruction files** — `FORGE.md` / `AGENTS.md` as project context, `REVIEW.md` as highest-priority
   review instructions that override the defaults.
 - **Trigger filters** — author, title, body, base/head branch, labels, draft, merged, with

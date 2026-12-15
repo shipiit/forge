@@ -97,7 +97,7 @@ import { FALSE_POSITIVE_SHAPES, slicePrompt } from '../audit/prompt.js';
 import { renderCoverage } from '../audit/report.js';
 import { loadAuditSlices } from '../audit/override.js';
 import { renderToolRuns, runExternalScanners } from '../scan/external/index.js';
-import { isSafeRef, realWorkspace, trustedView, type RepoRef, type WorkspacePort } from './workspace.js';
+import { fetchRef, isSafeRef, realWorkspace, trustedView, type RepoRef, type WorkspacePort } from './workspace.js';
 import {
   composeFixPrBody,
   fetchPrDiff,
@@ -1024,7 +1024,12 @@ async function doPrReview(
     // so it spends its turns judging whether those are reachable rather than
     // rediscovering a key it would have read past anyway.
     const all = await runScanners(
-      { cwd: ws.dir, only: new Set(parseDiffValidLines(diff).keys()), base: prRes.data.base?.sha },
+      {
+        cwd: ws.dir,
+        only: new Set(parseDiffValidLines(diff).keys()),
+        base: prRes.data.base?.sha,
+        fetch: (ref) => fetchRef(ws, ref),
+      },
       deps.scanners,
     );
 
@@ -1492,7 +1497,10 @@ async function doScan(
     const base = args.baseSha ?? pr?.data.base?.sha;
 
     const files = await collectFiles(ws.dir, changed);
-    const findings = await runScanners({ cwd: ws.dir, only: changed, base }, deps.scanners);
+    const findings = await runScanners(
+      { cwd: ws.dir, only: changed, base, fetch: (ref) => fetchRef(ws, ref) },
+      deps.scanners,
+    );
     deps.run?.findings(findings);
     log(
       `scan: ${findings.length} finding(s) across ${files.length} ${changed ? 'changed file(s)' : 'file(s)'}`,
