@@ -49,9 +49,12 @@ const credentials = new WeakMap<Workspace, { url: string; token: string }>();
  * `.sslVerify` there would carry the token through a proxy of its choosing —
  * a host-scoped key that no override the server passes can outrank. Proxies
  * still come from the server's environment, and a CA bundle from its
- * GIT_SSL_CAINFO. The other ambient variables simple-git guards (GIT_*,
- * editors, pagers) are dropped, as simple-git itself drops them from every
- * other command.
+ * GIT_SSL_CAINFO.
+ *
+ * Of the rest of the server's environment git gets only what it needs to run:
+ * a git rooted in the workspace still reads the workspace's config, and that
+ * can make it run commands (core.alternateRefsCommand, for one), which must
+ * not find the server's secrets in their environment.
  */
 function sealedGit(dir: string | undefined, token?: string, options: Partial<SimpleGitOptions> = {}): SimpleGit {
   const config: Array<[string, string]> = [['core.hooksPath', '/dev/null']];
@@ -67,7 +70,9 @@ function sealedGit(dir: string | undefined, token?: string, options: Partial<Sim
     ...Object.fromEntries(config.flatMap(([k, v], i) => [[`GIT_CONFIG_KEY_${i}`, k], [`GIT_CONFIG_VALUE_${i}`, v]])),
     ...(process.env.GIT_SSL_CAINFO ? { GIT_SSL_CAINFO: process.env.GIT_SSL_CAINFO } : {}),
   };
-  const ambient = Object.entries(process.env).filter(([k]) => !/^(git_|(editor|pager|visual|prefix|ssh_askpass)$)/i.test(k));
+  const keep = ['PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL', 'SSL_CERT_FILE', 'SSL_CERT_DIR'];
+  const proxies = ['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY'].flatMap((k) => [k, k.toLowerCase()]);
+  const ambient = [...keep, ...proxies].flatMap((k) => (process.env[k] ? [[k, process.env[k]!]] : []));
   return simpleGit({
     ...options,
     ...(dir ? { baseDir: dir } : {}),
@@ -131,7 +136,8 @@ function credentialsFor(ws: Workspace): { url: string; token: string } {
  * clone of the head does not have.
  *
  * The authenticated fetch lands in a fresh repository; the workspace then
- * takes the commit from there by path, with no token anywhere near it.
+ * takes the commit from there by path, with no token anywhere near it and its
+ * hooks off.
  */
 export async function fetchRef(ws: Workspace, ref: string): Promise<void> {
   if (!isSafeRef(ref)) throw new Error(`not a ref we will fetch: ${JSON.stringify(ref)}`);
@@ -139,7 +145,7 @@ export async function fetchRef(ws: Workspace, ref: string): Promise<void> {
   await inFreshRepo(async (dir) => {
     const fetched = 'refs/forge/fetched';
     await sealedGit(dir, token, { timeout: { block: 30_000 } }).raw(['fetch', '--depth=1', '--no-tags', url, `${ref}:${fetched}`]);
-    await ws.git.raw(['fetch', '--depth=1', '--no-tags', dir, fetched]);
+    await sealedGit(ws.dir).raw(['fetch', '--depth=1', '--no-tags', dir, fetched]);
   });
 }
 

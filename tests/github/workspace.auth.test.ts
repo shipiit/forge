@@ -221,6 +221,38 @@ describe('the clone the agent works in', () => {
       await fs.rm(leak, { force: true });
     }
   });
+
+  it("fetching a base into the clone runs no hook the agent planted, and nothing there sees the server's secrets", async () => {
+    const ws = await cloneRepo({ owner: 'o', repo: 'r', ref: 'main' }, TOKEN);
+    const hookLeak = path.join(root, 'hook-leak');
+    const commandLeak = path.join(root, 'command-leak');
+    const secret = randomBytes(16).toString('hex');
+    vi.stubEnv('ANTHROPIC_API_KEY', secret);
+    try {
+      // A hook, and a command git runs from the clone's own config during a fetch.
+      await fs.writeFile(path.join(ws.dir, '.git', 'hooks', 'reference-transaction'), `#!/bin/sh\nenv >> ${hookLeak}\n`, {
+        mode: 0o755,
+      });
+      const elsewhere = path.join(root, 'elsewhere.git');
+      await git(root, 'init', '-q', '--bare', elsewhere);
+      await fs.mkdir(path.join(ws.dir, '.git', 'objects', 'info'), { recursive: true });
+      await fs.writeFile(path.join(ws.dir, '.git', 'objects', 'info', 'alternates'), path.join(elsewhere, 'objects') + '\n');
+      await agent(ws, `git config core.alternateRefsCommand "sh -c 'env >> ${commandLeak}; :'"`);
+
+      const sha = (await git(path.join(root, 'srv', 'o', 'r.git'), 'rev-parse', 'refs/pull/7/head')).stdout;
+      await fetchRef(ws, sha);
+      expect((await git(ws.dir, 'show', `${sha}:a.txt`)).stdout).toBe('from the fork');
+      await expect(fs.stat(hookLeak)).rejects.toThrow();
+      const seen = await fs.readFile(commandLeak, 'utf8').catch(() => '');
+      expect(seen).not.toContain(secret);
+      expect(seen).not.toContain(TOKEN);
+    } finally {
+      vi.stubEnv('ANTHROPIC_API_KEY', '');
+      await ws.cleanup();
+      await fs.rm(hookLeak, { force: true });
+      await fs.rm(commandLeak, { force: true });
+    }
+  });
 });
 
 /** An HTTP proxy that records every CONNECT and then tunnels it, as a MITM would. */
