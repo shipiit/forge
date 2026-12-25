@@ -2,7 +2,7 @@ import { BedrockRuntimeClient, ConverseCommand } from '@aws-sdk/client-bedrock-r
 import type { ChatRequest, ChatResult, LLMClient, Msg, ProviderId, StopReason, ToolSpec, Usage } from './types.js';
 import { clampMaxTokens } from './limits.js';
 
-const DEFAULT_MODEL = 'anthropic.claude-3-5-sonnet-20241022-v2:0';
+const DEFAULT_MODEL = 'openai.gpt-oss-120b-1:0';
 
 /** Minimal shape of the Bedrock Runtime client (for testability). */
 export interface BedrockLike {
@@ -36,8 +36,10 @@ const FORMAT_BY_MIME: Record<string, string> = {
 export function toBedrockMessages(messages: Msg[]): Array<Record<string, unknown>> {
   return messages.map((m) => ({
     role: m.role,
-    content: m.content.map((part) => {
+    content: m.content.flatMap((part) => {
       switch (part.type) {
+        case 'verbatim':
+          return [];
         case 'text':
           return { text: part.text };
         case 'image':
@@ -125,13 +127,14 @@ export function fromBedrockResponse(res: BedrockResponse): ChatResult {
 
 export class BedrockAdapter implements LLMClient {
   readonly id: ProviderId = 'bedrock';
-  readonly supportsVision = true;
+  readonly supportsVision: boolean;
   readonly model: string;
   private client: BedrockLike;
   private promptCaching: boolean;
 
   constructor(opts: { region?: string; model?: string; client?: BedrockLike; promptCaching?: boolean } = {}) {
     this.model = opts.model || process.env.BEDROCK_MODEL_ID || DEFAULT_MODEL;
+    this.supportsVision = !/gpt-oss/i.test(this.model);
     const cachingWanted = opts.promptCaching ?? process.env.FORGE_PROMPT_CACHE !== '0';
     this.promptCaching = cachingWanted && supportsBedrockCaching(this.model);
     this.client =

@@ -71,15 +71,13 @@ export async function withRetry<T>(fn: () => Promise<T>, opts: RetryOptions = {}
 
 const SECRET_PATTERNS: RegExp[] = [
   /gh[pousr]_[A-Za-z0-9]{20,}/g, // GitHub tokens
-  /sk-[A-Za-z0-9-]{20,}/g, // OpenAI-style keys
-  /sk-ant-[A-Za-z0-9-]{20,}/g, // Anthropic keys
+  /(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}/g, // OpenAI-style keys, and not "task-…"
   /AKIA[0-9A-Z]{16}/g, // AWS access key id
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
   /x-access-token:[^@\s]+/g, // token embedded in clone URLs
   /(Bearer\s+)[A-Za-z0-9._-]{20,}/gi,
 ];
 
-/** Redact common secret shapes from a string before logging. */
 /**
  * Environment variables whose values are credentials.
  *
@@ -92,43 +90,47 @@ const SECRET_PATTERNS: RegExp[] = [
  * These values are known exactly. Redacting them by identity needs no pattern
  * and cannot be defeated by a vendor inventing a new prefix.
  */
-const CREDENTIAL_ENV = [
-  'ANTHROPIC_API_KEY',
-  'OPENAI_API_KEY',
-  'GEMINI_API_KEY',
-  'GOOGLE_API_KEY',
-  'GROQ_API_KEY',
-  'TOGETHER_API_KEY',
-  'TOGETHERAI_API_KEY',
-  'OPENAI_COMPATIBLE_API_KEY',
-  'VERTEX_CREDENTIALS_JSON',
-  'GITHUB_TOKEN',
-  'PRIVATE_KEY',
-  'AWS_SECRET_ACCESS_KEY',
-  'AWS_SESSION_TOKEN',
-];
+const CREDENTIAL_NAME = /(^|_)(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS|CREDENTIALS_JSON)$/i;
 
-/** Escape a literal for use inside a RegExp. */
-function literal(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Whether an environment variable's name says its value is a credential. */
+export function isCredentialName(name: string): boolean {
+  return CREDENTIAL_NAME.test(name.replace(/-/g, '_'));
 }
 
+/**
+ * Whether the start of a credential is distinctive enough to search for alone.
+ *
+ * Only a run of key characters is: a JSON document, a PEM block or a path opens
+ * with text that also appears in ordinary code. A short prefix must also mix
+ * digits and cases, or a token that begins with a word would redact that word.
+ */
+function isTelling(prefix: string, value: string): boolean {
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.+=/-]*$/.test(value)) return false;
+  return prefix.length >= 16 || (/\d/.test(prefix) && /[a-z]/.test(prefix) && /[A-Z]/.test(prefix));
+}
+
+/** Remove credentials from text bound for a log, a record or GitHub: known shapes, then known values. */
 export function redactSecrets(input: string, env: NodeJS.ProcessEnv = process.env): string {
   let out = input;
   for (const pat of SECRET_PATTERNS) out = out.replace(pat, '[REDACTED]');
 
-  for (const name of CREDENTIAL_ENV) {
-    const value = env[name];
+  for (const [name, value] of Object.entries(env)) {
     // Short values are not credentials worth redacting, and blanking a common
     // word would make the log unreadable while protecting nothing.
-    if (!value || value.length < 12) continue;
-    out = out.replace(new RegExp(literal(value), 'g'), '[REDACTED]');
+    if (!isCredentialName(name) || !value || value.length < 12) continue;
+    out = out.replaceAll(value, '[REDACTED]');
     // A parser that chokes on a credential quotes a prefix of it, not the
     // whole thing — `"yxYLh1SgoD"... is not valid JSON`. The value itself
     // never appears, so matching it whole catches nothing.
     for (const n of [40, 24, 16, 10, 8]) {
-      if (value.length > n) out = out.replace(new RegExp(literal(value.slice(0, n)), 'g'), '[REDACTED]');
+      const prefix = value.slice(0, n);
+      if (value.length > n && isTelling(prefix, value)) out = out.replaceAll(prefix, '[REDACTED]');
     }
   }
   return out;
+}
+
+/** Whether text contains the exact value of a credential in this process's environment. */
+export function holdsCredential(text: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  return Object.entries(env).some(([name, value]) => isCredentialName(name) && value !== undefined && value.length >= 12 && text.includes(value));
 }

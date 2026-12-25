@@ -110,7 +110,7 @@ describe('reading threads from GraphQL', () => {
   it('only considers our own threads', () => {
     // Resolving somebody else's review thread would be a genuinely rude thing
     // for a bot to do.
-    const parsed = parseThreads(res, (login) => /forge|\[bot\]/i.test(login ?? ''));
+    const parsed = parseThreads(res, (author) => author.login === 'shipit-forge[bot]');
     expect(parsed).toHaveLength(1);
     expect(parsed[0]!.threadId).toBe('ours');
   });
@@ -145,11 +145,11 @@ describe('reading threads from GraphQL', () => {
 
 describe('the summary note', () => {
   it('says nothing when nothing was withheld', () => {
-    expect(renderSkipped({ toPost: [], alreadyPosted: [], toResolve: [] })).toBe('');
+    expect(renderSkipped({ toPost: [], alreadyPosted: [], stillOpen: [], toResolve: [] })).toBe('');
   });
 
   it('reports how many were not repeated, with correct grammar', () => {
-    expect(renderSkipped({ toPost: [], alreadyPosted: [finding()], toResolve: [] })).toContain('1 finding');
-    expect(renderSkipped({ toPost: [], alreadyPosted: [finding(), finding()], toResolve: [] })).toContain('2 findings');
+    expect(renderSkipped({ toPost: [], alreadyPosted: [finding()], stillOpen: [], toResolve: [] })).toContain('1 finding');
+    expect(renderSkipped({ toPost: [], alreadyPosted: [finding(), finding()], stillOpen: [], toResolve: [] })).toContain('2 findings');
   });
 });

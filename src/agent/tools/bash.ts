@@ -1,15 +1,18 @@
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
 import { execa } from 'execa';
 import { z } from 'zod';
 import type { ContentPart } from '../../providers/types.js';
+import { detectBackend, isIsolating, launch, sandboxEnv, sandboxHome, sandboxMode, type SandboxBackend } from '../sandbox.js';
 import { type Tool, type ToolContext, textPart } from './types.js';
 
 const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_OUTPUT_CHARS = 30_000;
 
 /**
- * Command substrings that are refused outright. This is a defense-in-depth guard
- * in addition to running the worker inside a container in production. It blocks
- * destructive resets and outbound network tools (sandbox runs offline by default).
+ * Command substrings that are refused outright. Matching text contains nothing by
+ * itself — `node -e` can do whatever `curl` does — so the boundary is the sandbox
+ * in agent/sandbox.ts. This gives the model an immediate, readable refusal.
  */
 const DENY_PATTERNS: RegExp[] = [
   /\brm\s+-rf\s+\/(?:\s|$)/, // rm -rf /
@@ -23,6 +26,14 @@ const DENY_PATTERNS: RegExp[] = [
 
 export interface RunBashOptions {
   timeoutMs?: number;
+  /** Let the command reach the network. Only for steps Forge chose, such as installing dependencies. */
+  network?: boolean;
+  /** Overrides the detected isolation; for tests. */
+  backend?: SandboxBackend;
+}
+
+function refuse(content: string): ContentPart[] {
+  return [{ type: 'tool_result', toolCallId: '', content, isError: true }];
 }
 
 /** Core runner reused by `run_bash` and `run_tests`. */
@@ -33,23 +44,35 @@ export async function runCommand(
 ): Promise<ContentPart[]> {
   for (const pat of DENY_PATTERNS) {
     if (pat.test(command)) {
-      return [{ type: 'tool_result', toolCallId: '', content: `Command refused by sandbox policy: ${command}`, isError: true }];
+      return refuse(`Command refused by sandbox policy: ${command}`);
     }
   }
 
+  const mode = sandboxMode();
+  const backend = opts.backend ?? (mode === 'off' ? 'none' : await detectBackend());
+  if (mode === 'required' && !isIsolating(backend)) {
+    return refuse('Command refused: FORGE_SANDBOX=required, and this machine cannot isolate commands.');
+  }
+
+  const cwd = await fs.realpath(ctx.cwd);
+  const home = await sandboxHome(ctx.cwd);
+  const env = sandboxEnv(home);
+  const hasGit = await fs.lstat(path.join(cwd, '.git')).then((s) => s.isDirectory(), () => false);
+  const start = await launch(command, { cwd, home, network: opts.network ?? false, hasGit, path: env.PATH ?? '' }, backend);
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
   // Run in its own process group (detached) so we can kill the whole tree on
   // timeout. execa's built-in timeout only signals the shell; a grandchild like
   // `sleep` would survive and keep the output pipe open, hanging the call. We
   // manage the timeout ourselves and SIGKILL the negative pid (the group).
-  const subprocess = execa(command, {
-    cwd: ctx.cwd,
-    shell: true,
+  const subprocess = execa(start.file, start.args, {
+    cwd,
+    ...(start.uid !== undefined ? { uid: start.uid, gid: start.gid } : {}),
     reject: false,
     detached: true,
     maxBuffer: 10 * 1024 * 1024,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    env: { ...env, ...start.env },
+    extendEnv: false,
   });
 
   let timedOut = false;
@@ -65,7 +88,7 @@ export async function runCommand(
   try {
     const result = await subprocess;
     if (timedOut) {
-      return [{ type: 'tool_result', toolCallId: '', content: `Command timed out after ${timeoutMs}ms: ${command}`, isError: true }];
+      return refuse(`Command timed out after ${timeoutMs}ms: ${command}`);
     }
     const { stdout, stderr, exitCode } = result;
     let body = [stdout, stderr].filter(Boolean).join('\n');
@@ -75,9 +98,9 @@ export async function runCommand(
     return textPart(`exit_code: ${exitCode}\n${body}`);
   } catch (err) {
     if (timedOut) {
-      return [{ type: 'tool_result', toolCallId: '', content: `Command timed out after ${timeoutMs}ms: ${command}`, isError: true }];
+      return refuse(`Command timed out after ${timeoutMs}ms: ${command}`);
     }
-    return [{ type: 'tool_result', toolCallId: '', content: `Command failed: ${(err as Error).message}`, isError: true }];
+    return refuse(`Command failed: ${(err as Error).message}`);
   } finally {
     clearTimeout(timer);
   }
@@ -87,8 +110,8 @@ export const runBash: Tool = {
   spec: {
     name: 'run_bash',
     description:
-      'Run a shell command in the workspace. Network is disabled and destructive/outbound ' +
-      'commands are blocked. Returns exit code and combined stdout/stderr.',
+      'Run a shell command in the workspace. It gets no credentials, .git is read-only, and it should ' +
+      'expect no network beyond localhost. Returns exit code and combined stdout/stderr.',
     parameters: {
       type: 'object',
       properties: {

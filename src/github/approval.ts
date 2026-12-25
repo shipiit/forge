@@ -1,0 +1,112 @@
+import { matchesPath } from '../util/paths.js';
+import type { ReviewFinding } from './review.js';
+
+/**
+ * Whether a pull request may go in without a person having read it.
+ *
+ * A repository opts in, says how far it goes, and gets a check that reports the
+ * answer. Only `mode: approve` turns that into a real approval. Everything
+ * uncertain is a reason against.
+ */
+export interface ApprovalPolicy {
+  mode: 'off' | 'check' | 'approve';
+  /** Changed lines above which a person has to look. */
+  maxLines: number;
+  /** Only these files, when there are any. */
+  paths: string[];
+  /** Never these, besides the ones nobody can take off the list. */
+  protectedPaths: string[];
+}
+
+export const NO_APPROVALS: ApprovalPolicy = { mode: 'off', maxLines: 200, paths: [], protectedPaths: [] };
+const LINE_CEILING = 1000;
+
+/** What decides who may merge, and what runs with the repository's secrets. */
+const ALWAYS_PROTECTED = ['.github/**', '**/CODEOWNERS', 'CODEOWNERS', '.gitmodules', '**/.gitattributes', '.gitattributes'];
+
+/** Read `approvals:` from agent.yml. Anything but a mapping leaves it off. */
+export function parseApprovals(raw: unknown): ApprovalPolicy {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return NO_APPROVALS;
+  const get = (name: string): unknown => Reflect.get(raw, name);
+  const globs = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string' && v.trim() !== '') : []);
+  const mode = get('mode');
+  const lines = get('max_lines');
+  const paths = globs(get('paths'));
+  return {
+    mode: mode === 'off' || mode === false ? 'off' : mode === 'approve' ? 'approve' : 'check',
+    maxLines: typeof lines === 'number' && Number.isFinite(lines) ? Math.min(LINE_CEILING, Math.max(1, Math.trunc(lines))) : NO_APPROVALS.maxLines,
+    // A limit that cannot be read has to stay a limit, so it matches nothing.
+    paths: get('paths') !== undefined && paths.length === 0 ? ['\0'] : paths,
+    protectedPaths: globs(get('protected')),
+  };
+}
+
+export interface ApprovalFacts {
+  /** The whole pull request, whatever part of it was reviewed. */
+  diff: string;
+  findings: ReviewFinding[];
+  /** Why the review did not finish. */
+  incomplete?: string;
+  /** Whether every changed file was reviewed, for everything. */
+  whole: boolean;
+  fork: boolean;
+  draft: boolean;
+  /** The author is a person who can push here. */
+  authorTrusted: boolean;
+  /** Forge wrote some of it, or that could not be ruled out. */
+  ownWork: boolean;
+  /** Files and folders that tell Forge how to review. */
+  rulePaths: string[];
+}
+
+/**
+ * The files a diff touches under both their names, and how many lines change.
+ * `unreadable` is set when a file is listed without its content: a binary, a
+ * pure rename or mode change, or a name git had to quote.
+ */
+function readDiff(diff: string): { files: Set<string>; lines: number; unreadable: boolean } {
+  const files = new Set<string>();
+  let lines = 0;
+  let unreadable = false;
+  for (const section of diff.split(/^diff --git /m).slice(1)) {
+    const hunks = section.search(/^@@ /m);
+    // Only above the first hunk: an added line can look like a header.
+    const header = hunks < 0 ? '' : section.slice(0, hunks);
+    const from = /^--- (?:a\/(.+)|\/dev\/null)$/m.exec(header);
+    const to = /^\+\+\+ (?:b\/(.+)|\/dev\/null)$/m.exec(header);
+    if (!from || !to) {
+      unreadable = true;
+      continue;
+    }
+    for (const name of [from[1], to[1]]) if (name) files.add(name.trimEnd());
+    lines += section.slice(hunks).match(/^[+-]/gm)?.length ?? 0;
+  }
+  return { files, lines, unreadable };
+}
+
+const list = (files: string[]): string =>
+  files.slice(0, 5).map((f) => `\`${f.replace(/`/g, "'")}\``).join(', ') + (files.length > 5 ? ` and ${files.length - 5} more` : '');
+
+/** Why a person has to look at it. Empty when nothing speaks against going without one. */
+export function reasonsAgainst(policy: ApprovalPolicy, f: ApprovalFacts): string[] {
+  const { files, lines, unreadable } = readDiff(f.diff);
+  const all = [...files];
+  const locked = [...ALWAYS_PROTECTED, ...policy.protectedPaths, ...f.rulePaths.flatMap((p) => [p, `${p.replace(/\/$/, '')}/**`])];
+  const isProtected = all.filter((file) => matchesPath(locked, file));
+  const outside = policy.paths.length ? all.filter((file) => !matchesPath(policy.paths, file)) : [];
+  const open = f.findings.filter((x) => !x.preExisting && x.severity !== 'info').length;
+  return [
+    files.size === 0 && !unreadable ? 'there is nothing in it to review' : '',
+    f.incomplete ? `the review did not finish: ${f.incomplete}` : '',
+    f.whole ? '' : 'only part of it was reviewed',
+    open ? `it has ${open} open finding${open === 1 ? '' : 's'}` : '',
+    f.fork ? 'it comes from a fork' : '',
+    f.draft ? 'it is a draft' : '',
+    f.authorTrusted ? '' : 'its author is not a person with write access here',
+    f.ownWork ? 'Forge wrote part of it, and does not approve its own work' : '',
+    unreadable ? 'it has a change that cannot be read in the diff, such as a binary file or a rename' : '',
+    lines > policy.maxLines ? `it changes ${lines} lines, and the limit is ${policy.maxLines}` : '',
+    isProtected.length ? `it changes protected files: ${list(isProtected)}` : '',
+    outside.length ? `it changes files the policy does not cover: ${list(outside)}` : '',
+  ].filter(Boolean);
+}

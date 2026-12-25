@@ -68,7 +68,7 @@ export function octokitOptions(host: GitHubHost = resolveHost()): { baseUrl?: st
   return host.isEnterprise ? { baseUrl: host.apiBaseUrl } : {};
 }
 
-/** Build an authenticated clone URL for the active host. */
-export function cloneUrl(owner: string, repo: string, token: string, host: GitHubHost = resolveHost()): string {
-  return `https://x-access-token:${token}@${host.host}/${owner}/${repo}.git`;
+/** A repository's clone URL on the active host. The token is never part of it: git would save it to disk. */
+export function cloneUrl(owner: string, repo: string, host: GitHubHost = resolveHost()): string {
+  return `https://${host.host}/${owner}/${repo}.git`;
 }

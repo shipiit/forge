@@ -96,5 +96,16 @@ export function compactMessages(
   });
 
   if (!changed) return { messages, compacted: false, savedChars: 0 };
-  return { messages: out, compacted: true, savedChars: before - estimateChars(out) };
+  return { messages: out.map(withoutSignedThinking), compacted: true, savedChars: before - estimateChars(out) };
+}
+
+/**
+ * Anthropic signs a model's thinking against everything that came before it, and
+ * rejects the request when that has changed. The text and the calls of the turn
+ * are kept beside the signed copy, so they are what goes back from here on.
+ */
+function withoutSignedThinking(m: Msg): Msg {
+  if (!m.content.some((p) => p.type === 'verbatim' && p.provider === 'anthropic')) return m;
+  const content = m.content.filter((p) => p.type !== 'verbatim');
+  return { ...m, content: content.length > 0 ? content : [{ type: 'text', text: '(no answer yet)' }] };
 }

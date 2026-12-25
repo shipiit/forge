@@ -43,6 +43,23 @@ describe('config', () => {
   });
 });
 
+describe('how findings are checked', () => {
+  it('uses one model and runs nothing unless asked', () => {
+    expect(defaultConfig({})).toMatchObject({ verifyProvider: undefined, verifyModel: undefined, proveFindings: false });
+  });
+
+  it('reads both from the environment, and the repository wins', () => {
+    const base = defaultConfig({ FORGE_VERIFY_PROVIDER: 'openai', FORGE_VERIFY_MODEL: 'gpt-4.1', FORGE_PROVE_FINDINGS: '1' });
+    expect(base).toMatchObject({ verifyProvider: 'openai', verifyModel: 'gpt-4.1', proveFindings: true });
+    expect(mergeConfig({ verify_provider: ' Gemini ', verify_model: 'x', prove_findings: false }, base)).toMatchObject({
+      verifyProvider: 'gemini',
+      verifyModel: 'x',
+      proveFindings: false,
+    });
+    expect(mergeConfig({ verify_provider: 3, prove_findings: 'yes' }, base)).toMatchObject({ verifyProvider: 'openai', proveFindings: true });
+  });
+});
+
 describe('spend cap and rate limit config', () => {
   it('defaults to no cap and no limit', () => {
     const c = defaultConfig({} as NodeJS.ProcessEnv);

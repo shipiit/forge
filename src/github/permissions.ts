@@ -1,3 +1,5 @@
+import { isBot, isMine, whoAmI } from './identity.js';
+import { isNamed } from './names.js';
 import type { OctokitLike } from './pr.js';
 
 /**
@@ -11,10 +13,12 @@ import type { OctokitLike } from './pr.js';
  *
  * Pull-request events are not gated here. Opening a pull request is how
  * outside contributions arrive, and the review that answers is read-only.
+ * Nor is `repository_dispatch`: GitHub only takes that call from a token that
+ * can write to the repository.
  */
 
-/** Events whose author is whoever typed a comment or opened an issue. */
-export const GATED_EVENTS: ReadonlySet<string> = new Set(['issue_comment', 'pull_request_review_comment', 'issues']);
+/** Events whose author is whoever typed a comment, wrote a review, opened an issue or pressed Re-run. */
+export const GATED_EVENTS: ReadonlySet<string> = new Set(['issue_comment', 'pull_request_review_comment', 'pull_request_review', 'issues', 'check_run']);
 
 const WRITE_ROLES: ReadonlySet<string> = new Set(['admin', 'maintain', 'write']);
 
@@ -51,6 +55,7 @@ export async function mayTrigger(
   eventName: string,
   payload: unknown,
   log: (msg: string) => void = () => {},
+  allowedBots: readonly string[] = [],
 ): Promise<boolean> {
   if (!GATED_EVENTS.has(eventName)) return true;
   const owner = field(field(field(payload, 'repository'), 'owner'), 'login');
@@ -58,6 +63,11 @@ export async function mayTrigger(
   if (typeof owner !== 'string' || typeof repo !== 'string') return false;
   const sender = field(field(payload, 'sender'), 'login');
   const login = typeof sender === 'string' ? sender : undefined;
+  if (login && isBot({ login }) && isNamed(login, allowedBots)) {
+    // Forge answering its own comments would never end, so an account it cannot tell from itself is refused.
+    const me = await whoAmI(octokit);
+    if (me && !isMine({ login }, me)) return true;
+  }
   const allowed = await hasWriteAccess(octokit, owner, repo, login, log);
   if (!allowed) log(`${eventName} from ${login ?? 'unknown'} ignored: only people with write access can start a run`);
   return allowed;

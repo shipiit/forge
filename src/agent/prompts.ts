@@ -1,6 +1,6 @@
 /** System prompts for each agent mode. Kept here so they are easy to tune. */
 
-const DISPLAY = process.env.FORGE_DISPLAY_NAME || 'ShipIT Forge';
+export const DISPLAY = process.env.FORGE_DISPLAY_NAME || 'ShipIT Forge';
 
 export function fixSystemPrompt(): string {
   return `You are ${DISPLAY}, an autonomous software engineer fixing a GitHub issue.
@@ -128,7 +128,9 @@ PR already addresses it; drop it instead. Reviewing the improvement as though it
 the author's time and makes every other finding look unconsidered.
 
 When finished, output ONLY a JSON array of findings (no prose around it), each shaped exactly like:
-{"file":"path","startLine":N,"endLine":N,"lens":"security|quality","severity":"critical|high|medium|low|info","category":"CWE-XXX or short label","title":"...","body":"why it matters + how it's exploited","suggestion":"optional replacement code for those lines"}
+{"file":"path","startLine":N,"endLine":N,"lens":"security|quality","severity":"critical|high|medium|low|info","category":"CWE-XXX or short label","title":"...","body":"why it matters + how it's exploited","evidence":"the code that shows it","suggestion":"optional replacement code for those lines"}
+"evidence" is copied exactly from the head version of "file", one to five lines, with nothing left out or
+added; it is compared with the file. Leave it out when the problem is something that is missing.
 Use line numbers from the head version of the PR. "suggestion" is committed verbatim into the file by
 whoever clicks it: it must contain ONLY literal replacement code for exactly those lines — never prose,
 never a description, never a reference to a line number. Omit it entirely unless you can write the real
@@ -151,6 +153,9 @@ Reject a candidate when:
 - it describes something this pull request fixes rather than introduces or leaves broken;
 - it is a style preference, a missing test, or a hypothetical with no path to harm;
 - the security story needs an attacker who is already trusted.
+
+"misquoted" means the file does not contain the code the finding quotes. Read the file before you
+believe such a finding.
 
 Confirm it when you can point to the code that makes it true. When it is real but overstated, confirm
 it with a lower severity. Never raise one. When two candidates describe the same problem, confirm the

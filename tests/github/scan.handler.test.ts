@@ -37,11 +37,12 @@ function octokitWith(existing: Array<{ id: number; body: string }>) {
       issues: {
         async createComment(p: any) { created.push(p); return { data: { id: 99, html_url: 'u' } }; },
         async updateComment(p: any) { updated.push(p); return { data: { html_url: 'u' } }; },
-        async listComments() { return { data: existing }; },
+        async listComments() { return { data: existing.map((c) => ({ ...c, user: { login: 'shipit-forge[bot]' } })) }; },
       },
       pulls: { async get() { return { data: { head: { sha: 'abc' } } }; } },
       checks: { async create(p: any) { checks.push(p); return { data: {} }; } },
     },
+    async graphql() { return { viewer: { login: 'shipit-forge[bot]' } }; },
   } as unknown as OctokitLike;
   return { octokit, created, updated, checks };
 }

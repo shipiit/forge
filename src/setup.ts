@@ -1,15 +1,14 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import readline from 'node:readline/promises';
-import { stdin, stdout } from 'node:process';
 
-export type SetupProvider = 'vertex' | 'anthropic' | 'openai' | 'bedrock';
+export type SetupProvider = 'vertex' | 'anthropic' | 'claude-code' | 'openai' | 'bedrock';
 
 export interface VertexSetup { provider: 'vertex'; project: string; location: string; model: string; credentialsPath: string }
 export interface AnthropicSetup { provider: 'anthropic'; apiKey: string; model?: string }
+export interface ClaudeCodeSetup { provider: 'claude-code'; token: string }
 export interface OpenAISetup { provider: 'openai'; apiKey: string; model?: string }
 export interface BedrockSetup { provider: 'bedrock'; region: string; modelId: string }
-export type SetupConfig = VertexSetup | AnthropicSetup | OpenAISetup | BedrockSetup;
+export type SetupConfig = VertexSetup | AnthropicSetup | ClaudeCodeSetup | OpenAISetup | BedrockSetup;
 
 /**
  * Validate a service-account JSON string. Returns the non-secret identifiers.
@@ -46,6 +45,9 @@ export function buildEnvContent(cfg: SetupConfig): string {
       lines.push('LLM_PROVIDER=anthropic', `ANTHROPIC_API_KEY=${cfg.apiKey}`);
       if (cfg.model) lines.push(`ANTHROPIC_MODEL=${cfg.model}`);
       break;
+    case 'claude-code':
+      lines.push('LLM_PROVIDER=claude-code', `CLAUDE_CODE_OAUTH_TOKEN=${cfg.token}`);
+      break;
     case 'openai':
       lines.push('LLM_PROVIDER=openai', `OPENAI_API_KEY=${cfg.apiKey}`);
       if (cfg.model) lines.push(`OPENAI_MODEL=${cfg.model}`);
@@ -56,6 +58,19 @@ export function buildEnvContent(cfg: SetupConfig): string {
       break;
   }
   return lines.join('\n') + '\n';
+}
+
+const quoted = (value: string): string => (/^[^\s#"'\\]*$/.test(value) ? value : `"${value.replace(/"/g, '\\"')}"`);
+
+/** A `.env` with these values set: each in its old place or at the end, and every other line as it was. */
+export function mergeEnv(current: string, values: Record<string, string>): string {
+  let out = current === '' || current.endsWith('\n') ? current : `${current}\n`;
+  for (const [name, value] of Object.entries(values)) {
+    const line = `${name}=${quoted(value)}`;
+    const old = new RegExp(`^(?:export\\s+)?${name}=.*$`, 'm');
+    out = old.test(out) ? out.replace(old, () => line) : `${out}${line}\n`;
+  }
+  return out;
 }
 
 /** Write a file with owner-only permissions (0600), creating parent dirs. */
@@ -91,63 +106,4 @@ export async function saveVertexCredential(repoDir: string, jsonText: string): P
   await writeSecureFile(dest, jsonText);
   await ensureGitignore(repoDir, ['.env', '.env.*', '.forge/']);
   return { path: dest, projectId };
-}
-
-/** Interactive wizard. Used by `forge setup`. */
-export async function runSetup(repoDir: string = process.cwd()): Promise<void> {
-  const rl = readline.createInterface({ input: stdin, output: stdout });
-  try {
-    stdout.write('\n🔧 ShipIT Forge — provider setup\n\n');
-    stdout.write('Which provider?\n  1) Vertex AI Gemini\n  2) Anthropic\n  3) OpenAI\n  4) AWS Bedrock\n');
-    const choice = (await rl.question('> ')).trim();
-
-    let cfg: SetupConfig;
-    if (choice === '1' || choice.toLowerCase().startsWith('v')) {
-      const project = (await rl.question('GCP project id: ')).trim();
-      const location = (await rl.question('Location [us-central1]: ')).trim() || 'us-central1';
-      const model = (await rl.question('Model [gemini-2.5-pro]: ')).trim() || 'gemini-2.5-pro';
-      stdout.write('Provide the service-account key. Either:\n  • a path to the JSON file, or\n  • paste the JSON, then a line with just END\n');
-      const first = (await rl.question('path or paste> ')).trim();
-      let credentialsPath: string;
-      let resolvedProject = project;
-      if (first && !first.startsWith('{')) {
-        // treat as a path; validate it
-        const text = await fs.readFile(first, 'utf8');
-        resolvedProject = validateServiceAccount(text).projectId || project;
-        credentialsPath = path.resolve(first);
-      } else {
-        let buf = first;
-        // continue reading until a line "END"
-        // eslint-disable-next-line no-constant-condition
-        while (true) {
-          const line = await rl.question('');
-          if (line.trim() === 'END') break;
-          buf += '\n' + line;
-        }
-        const saved = await saveVertexCredential(repoDir, buf);
-        credentialsPath = saved.path;
-        resolvedProject = saved.projectId || project;
-      }
-      cfg = { provider: 'vertex', project: resolvedProject, location, model, credentialsPath };
-    } else if (choice === '2') {
-      const apiKey = (await rl.question('Anthropic API key: ')).trim();
-      cfg = { provider: 'anthropic', apiKey };
-    } else if (choice === '3') {
-      const apiKey = (await rl.question('OpenAI API key: ')).trim();
-      cfg = { provider: 'openai', apiKey };
-    } else {
-      const region = (await rl.question('AWS region [us-east-1]: ')).trim() || 'us-east-1';
-      const modelId = (await rl.question('Bedrock model id [anthropic.claude-3-5-sonnet-20241022-v2:0]: ')).trim() || 'anthropic.claude-3-5-sonnet-20241022-v2:0';
-      cfg = { provider: 'bedrock', region, modelId };
-    }
-
-    const envPath = path.join(repoDir, '.env');
-    await writeSecureFile(envPath, buildEnvContent(cfg));
-    await ensureGitignore(repoDir, ['.env', '.env.*', '.forge/']);
-    stdout.write(`\n✅ Wrote ${envPath} (chmod 600) and updated .gitignore.\n`);
-    stdout.write('   Your secrets are gitignored and will not be committed.\n');
-    stdout.write(`   Provider: ${cfg.provider}. Test it: node dist/cli.js fix --repo <path> --task "..." --provider ${cfg.provider}\n\n`);
-  } finally {
-    rl.close();
-  }
 }

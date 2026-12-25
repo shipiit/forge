@@ -41,6 +41,7 @@ export const search: Tool = {
       ? ([
           'rg',
           [
+            '--no-config',
             '--line-number',
             '--no-heading',
             '--color=never',
@@ -50,7 +51,11 @@ export const search: Tool = {
             '!node_modules',
             '--glob',
             '!dist',
+            // The model writes the pattern, and `--pre=<program>` is a pattern
+            // too unless it is named as one: ripgrep would run the program.
+            '-e',
             pattern,
+            '--',
             '.',
           ],
         ] as const)

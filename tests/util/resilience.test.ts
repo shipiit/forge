@@ -92,4 +92,26 @@ describe('redactSecrets', () => {
     expect(s).not.toContain('ghs_secretsecretsecret123456');
     expect(s).toContain('[REDACTED]');
   });
+
+  it('redacts any variable named like a credential, not a fixed list', () => {
+    const env = { WEBHOOK_SECRET: 'whk-Secret-0011-value', DB_PASSWORD: 'hunter2hunter2', INPUT_MY_API_KEY: 'Qk77Qk77Qk77Qk77' };
+    const out = redactSecrets('whk-Secret-0011-value hunter2hunter2 Qk77Qk77Qk77Qk77', env);
+    expect(out).toBe('[REDACTED] [REDACTED] [REDACTED]');
+  });
+
+  it('does not redact ordinary text that starts the way a credential does', () => {
+    const env = {
+      VERTEX_CREDENTIALS_JSON: '{"type": "service_account", "project_id": "p"}',
+      PRIVATE_KEY: '-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----',
+      SSH_KEY: '/Users/somebody/.ssh/id_ed25519',
+      FORGE_DASHBOARD_TOKEN: 'development-token-one',
+    };
+    const text = '{"type": "module"} -----BEGIN CERTIFICATE----- /Users/somebody/project development';
+    expect(redactSecrets(text, env)).toBe(text);
+  });
+
+  it('does not mistake a word ending in "sk-" for a key', () => {
+    const text = 'class="task-management-dashboard-header" risk-assessment-configuration-file';
+    expect(redactSecrets(text, {})).toBe(text);
+  });
 });

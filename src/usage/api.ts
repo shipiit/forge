@@ -1,273 +1,115 @@
-import { promises as fs } from 'node:fs';
-import { gunzipSync } from 'node:zlib';
-import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { DatabaseSync } from 'node:sqlite';
-import { logout, userCount } from './auth.js';
-import { handleLogin, identify, presented } from './apiAuth.js';
-
-// Re-exported so the module's public surface did not change when the auth
-// helpers moved out of this file.
-export { authorized, identify } from './apiAuth.js';
-import { hasUi, serveUi, uiRoot } from './static.js';
-import {
-  breakdown,
-  daily,
-  facets,
-  findingStats,
-  findingTrend,
-  findingsList,
-  findingDetail,
-  outputs,
-  toolErrors,
-  runDetail,
-  runs,
-  summary,
-  toolStats,
-  toolTrend,
-  artifactPath,
-  type Window,
-} from './queries.js';
+import { accountRoutes } from './accountApi.js';
+import { handleLogin, identify } from './apiAuth.js';
+import { cookiePath, type ApiOptions } from './apiOptions.js';
+import { userCount } from './auth.js';
+import { dataRoutes } from './dataRoutes.js';
+import { BadRequest, isHttps, json, requestUrl, securityHeaders, SIGNPOST_POLICY, type Headers } from './http.js';
 import { landing } from './landing.js';
+import { hasUi, serveUi, uiRoot } from './static.js';
+
+export { authorized, identify } from './apiAuth.js';
+export type { ApiOptions } from './apiOptions.js';
+export { windowFrom } from './params.js';
 
 /**
- * The read API.
+ * The dashboard's API.
  *
  * Written against node's own http types rather than a framework so the same
  * handler serves the standalone `forge dashboard` server and mounts on the
  * App's existing Probot router.
  */
 
-export interface ApiOptions {
-  /**
-   * Directory holding the built dashboard, if it was bundled.
-   *
-   * When present the agent serves the page as well as the data, so a
-   * self-hosted deployment needs no CORS origin and no API base URL.
-   */
-  uiDir?: string;
-  db: DatabaseSync;
-  artifactDir: string;
-  /**
-   * Shared secret. Required, not optional.
-   *
-   * Every route returns repository names, actor logins, PR numbers and error
-   * strings. There is no deployment where serving that unauthenticated is the
-   * right default, so the type does not allow it — the standalone server
-   * generates one when the operator has not set one.
-   */
-  token: string;
-  /**
-   * Origin allowed to read this API from a browser.
-   *
-   * The dashboard can be served from a different host than the agent, so a
-   * deployed site needs this. Unset means same-origin only, which is what the
-   * Vite dev proxy and the App's own /usage mount both are.
-   */
-  origin?: string;
-  /**
-   * Where this is mounted, for display only. Express strips the mount path
-   * before the handler sees it, so the signpost page cannot work it out and
-   * would otherwise tell the operator to point at the wrong URL.
-   */
-  mountPath?: string;
-  now?: () => number;
-}
-
-const json = (res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void => {
-  const text = JSON.stringify(body);
-  res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'cache-control': 'no-store',
-    ...headers,
-  });
-  res.end(text);
-};
-
-/** Read-only, and only for the origin the operator named. */
-function corsHeaders(origin?: string): Record<string, string> {
+/** Only for the origin the operator named. */
+function corsHeaders(origin?: string): Headers {
   if (!origin) return {};
   return {
     'access-control-allow-origin': origin,
-    'access-control-allow-headers': 'authorization,content-type',
+    'access-control-allow-headers': 'authorization,content-type,x-forge-background',
     // POST as well as GET: signing in and out are POSTs, and a browser on
     // another origin will not even send the request if the preflight does not
-    // list the method. This is only reachable cross-origin — the dashboard
-    // page is static and often served from somewhere else entirely — which is
-    // exactly where it went unnoticed.
+    // list the method.
     'access-control-allow-methods': 'GET,POST,OPTIONS',
     'access-control-max-age': '600',
     vary: 'origin',
   };
 }
 
-/** Read the filter set out of the query string. */
-export function windowFrom(url: URL): Window & { limit?: number; before?: string; q?: string } {
-  const s = (k: string) => url.searchParams.get(k) || undefined;
-  const repo = s('repo');
-  // `owner/name` in one field is what the UI sends, because that is how a
-  // person refers to a repository.
-  const [owner, name] = repo?.includes('/') ? repo.split('/') : [s('owner'), repo];
-  return {
-    days: Number(url.searchParams.get('days') ?? 30) || undefined,
-    ...(url.searchParams.get('shift') ? { shift: Number(url.searchParams.get('shift')) } : {}),
-    ...(owner ? { owner } : {}),
-    ...(name ? { repo: name } : {}),
-    ...(s('flow') ? { flow: s('flow') } : {}),
-    ...(s('skill') ? { skill: s('skill') } : {}),
-    ...(s('status') ? { status: s('status') } : {}),
-    ...(s('model') ? { model: s('model') } : {}),
-    ...(s('q') ? { q: s('q') } : {}),
-    ...(s('before') ? { before: s('before') } : {}),
-    ...(url.searchParams.get('limit') ? { limit: Number(url.searchParams.get('limit')) } : {}),
-  };
-}
-
 /**
  * Serve one request. Returns false when the path is not ours, so a caller can
  * fall through to whatever else it serves.
+ *
+ * Never rejects. On the App this shares a process with the webhook receiver,
+ * and an unhandled rejection ends the process: one malformed address from
+ * anybody at all would stop every review.
  */
 export async function serveUsage(opts: ApiOptions, req: IncomingMessage, res: ServerResponse, prefix = ''): Promise<boolean> {
-  const url = new URL(req.url ?? '/', 'http://localhost');
+  const headers = { ...securityHeaders(req), ...corsHeaders(opts.origin) };
+  try {
+    return await answer(opts, req, res, prefix, headers);
+  } catch (err) {
+    const refused = err instanceof BadRequest;
+    if (!refused) opts.log?.(`dashboard: ${err instanceof Error ? err.message : 'request failed'}`);
+    if (res.headersSent) res.end();
+    else json(res, refused ? 400 : 500, { error: refused ? err.message : 'Something went wrong. The server log says what.' }, headers);
+    return true;
+  }
+}
+
+async function answer(opts: ApiOptions, req: IncomingMessage, res: ServerResponse, prefix: string, headers: Headers): Promise<boolean> {
+  const url = requestUrl(req);
   if (prefix && !url.pathname.startsWith(prefix)) return false;
   const route = url.pathname.slice(prefix.length) || '/';
-  const now = opts.now ?? Date.now;
+  const now = (opts.now ?? Date.now)();
 
-  const cors = corsHeaders(opts.origin);
   if (req.method === 'OPTIONS') {
-    // The preflight must not require the token: the browser sends it without
-    // an Authorization header by design.
-    res.writeHead(204, cors);
+    // The preflight must not require a credential: the browser sends it
+    // without one by design.
+    res.writeHead(204, headers);
     res.end();
     return true;
   }
-  // Signing in is the one route that cannot require being signed in.
-  if (route === '/api/login' && req.method === 'POST') {
-    return handleLogin(opts, req, res, cors);
-  }
-  // Whether a login form is worth showing: a deployment with no accounts is
-  // token-only, and offering a form nobody can use is worse than not offering
-  // one. Public on purpose — it is a boolean about configuration, not data.
-  if (route === '/api/auth') {
-    json(res, 200, { accounts: userCount(opts.db) > 0 }, cors);
-    return true;
-  }
+  if (!['GET', 'HEAD', 'POST', undefined].includes(req.method)) return json(res, 405, { error: 'method not allowed' }, headers);
 
-  // The dashboard itself, when it was bundled. Public in the same way any
+  // Signing in is the one route that cannot require being signed in.
+  if (route === '/api/login' && req.method === 'POST') return handleLogin(opts, req, res, headers, cookiePath(opts));
+  // Whether a login form is worth showing. Public on purpose: it is a boolean
+  // about configuration, not data.
+  if (route === '/api/auth') return json(res, 200, { accounts: userCount(opts.db) > 0 }, headers);
+
+  // The page itself, when it was bundled. Public in the same way any
   // single-page app is: the bundle holds no data, and every request it then
   // makes for data is authenticated on its own.
   if (opts.uiDir && !route.startsWith('/api/')) {
     const root = uiRoot(opts.uiDir);
     if (await hasUi(root)) {
-      if (await serveUi(root, route, res, cors, opts.mountPath ?? prefix)) return true;
+      if (await serveUi(root, route, res, headers, opts.mountPath ?? prefix)) return true;
       // A path that looks like a file and is not there is missing, not
-      // forbidden. Falling through to the credential check answered a stale
-      // bundle request with 401, which sends whoever is debugging it looking
-      // at authentication instead of at their deploy.
-      if (/\.[a-z0-9]{1,8}$/i.test(route)) {
-        json(res, 404, { error: 'not found' }, cors);
-        return true;
-      }
+      // forbidden: a 401 would send whoever is debugging a stale bundle to
+      // look at authentication instead of at their deploy.
+      if (/\.[a-z0-9]{1,8}$/i.test(route)) return json(res, 404, { error: 'not found' }, headers);
     }
   }
 
-  // The signpost is public, and has to be. Its entire job is to orient
-  // somebody who has *no* credential — a person who opens the API port in a
-  // browser. Behind the auth check it answered that person with
-  // `{"error":"unauthorized"}`, which tells them nothing and looks broken.
-  // It contains no data: a heading, the endpoint names, and where the
-  // dashboard lives.
+  // The signpost is public, and has to be: its entire job is to orient
+  // somebody who has no credential. It contains no data.
   if (route === '/' || route === '/index.html') {
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', ...cors });
-    // The Host header is attacker-controlled; it is escaped before it is
-    // echoed into the HTML. The scheme comes from the proxy that terminated
-    // TLS, because this process only ever sees plain HTTP behind one — and a
-    // link that says http:// to somebody on https:// is a link that fails.
-    const proto = (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim() || 'http';
-    const host = req.headers.host ? `${escapeHtml(proto)}://${escapeHtml(req.headers.host)}` : '';
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', ...headers, 'content-security-policy': SIGNPOST_POLICY });
+    const host = req.headers.host ? `${isHttps(req) ? 'https' : 'http'}://${escapeHtml(req.headers.host)}` : '';
     res.end(landing(`${host}${opts.mountPath ?? prefix}`));
     return true;
   }
 
-  const who = identify(req, url, opts.token, opts.db);
-  if (!who) {
-    json(res, 401, { error: 'unauthorized' }, cors);
-    return true;
-  }
-  if (route === '/api/logout' && req.method === 'POST') {
-    logout(opts.db, presented(req, url));
-    json(res, 200, { ok: true }, cors);
-    return true;
-  }
-  if (route === '/api/me') {
-    json(res, 200, who.as === 'user' ? { username: who.username } : { username: null, token: true }, cors);
-    return true;
-  }
-
-  const w = windowFrom(url);
-  const db = opts.db;
-
-  try {
-    if (route === '/api/summary') return json(res, 200, summary(db, w, now()), cors), true;
-    if (route === '/api/daily') return json(res, 200, daily(db, w, now()), cors), true;
-    if (route === '/api/tools') return json(res, 200, toolStats(db, w, now()), cors), true;
-    if (route === '/api/tools/trend') return json(res, 200, toolTrend(db, w, now()), cors), true;
-    if (route === '/api/tools/errors') {
-      const name = url.searchParams.get('name') ?? undefined;
-      return json(res, 200, toolErrors(db, { ...w, ...(name ? { name } : {}) }, now()), cors), true;
-    }
-    if (route === '/api/findings/list') {
-      const severity = url.searchParams.get('severity') ?? undefined;
-      const offset = Number(url.searchParams.get('offset') ?? 0) || 0;
-      return json(res, 200, findingsList(db, { ...w, offset, ...(severity ? { severity } : {}) }, now()), cors), true;
-    }
-    if (route === '/api/findings/detail') {
-      const found = findingDetail(db, url.searchParams.get('id') ?? '');
-      return found ? (json(res, 200, found, cors), true) : (json(res, 404, { error: 'no such finding' }, cors), true);
-    }
-    if (route === '/api/findings/trend') return json(res, 200, findingTrend(db, w, now()), cors), true;
-    if (route === '/api/findings') return json(res, 200, findingStats(db, w, now()), cors), true;
-    if (route === '/api/facets') return json(res, 200, facets(db, now()), cors), true;
-    if (route === '/api/breakdown') {
-      const by = url.searchParams.get('by') ?? 'flow';
-      return json(res, 200, breakdown(db, by, w, now()), cors), true;
-    }
-    if (route === '/api/runs') return json(res, 200, runs(db, w, now()), cors), true;
-    if (route === '/api/outputs') {
-      const kind = url.searchParams.get('kind') ?? undefined;
-      return json(res, 200, outputs(db, { ...w, ...(kind ? { kind } : {}) }, now()), cors), true;
-    }
-
-    const run = route.match(/^\/api\/runs\/([\w-]+)$/);
-    if (run) {
-      const detail = runDetail(db, run[1]!);
-      return json(res, detail ? 200 : 404, detail ?? { error: 'no such run' }, cors), true;
-    }
-
-    const artifact = route.match(/^\/api\/artifacts\/([\w-]+)$/);
-    if (artifact) {
-      // By id, with the path read out of the database. A path from the query
-      // string would be a directory traversal waiting to happen.
-      const found = artifactPath(db, artifact[1]!);
-      if (!found) return json(res, 404, { error: 'no such artifact' }, cors), true;
-      const body = gunzipSync(await fs.readFile(path.join(opts.artifactDir, found.path))).toString('utf8');
-      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', ...cors });
-      res.end(body);
-      return true;
-    }
-
-    if (route.startsWith('/api/')) {
-      json(res, 404, { error: 'no such route' }, cors);
-      return true;
-    }
-    return false;
-  } catch (err) {
-    json(res, 500, { error: err instanceof Error ? err.message : 'query failed' }, cors);
-    return true;
-  }
+  const who = identify(req, opts.token, opts.db, now);
+  if (!who) return json(res, 401, { error: 'unauthorized' }, headers);
+  if (await accountRoutes(opts, who, route, req, res, headers)) return true;
+  if (await dataRoutes(opts, who, route, url, res, headers)) return true;
+  return route.startsWith('/api/') ? json(res, 404, { error: 'no such route' }, headers) : false;
 }
+
+const ENTITIES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
 /** The Host header reaches this page as text; it must not reach it as markup. */
 function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+  return s.replace(/[&<>"']/g, (c) => ENTITIES[c] ?? c);
 }

@@ -11,7 +11,13 @@ export type ContentPart =
   | { type: 'text'; text: string }
   | { type: 'image'; mime: string; dataB64: string }
   | { type: 'tool_use'; id: string; name: string; args: Record<string, unknown> }
-  | { type: 'tool_result'; toolCallId: string; content: string; isError?: boolean };
+  | { type: 'tool_result'; toolCallId: string; content: string; isError?: boolean }
+  /**
+   * An assistant turn as its provider sent it. Signed thinking has to go back
+   * unchanged, so that provider uses this in place of the parts next to it, and
+   * every other one ignores it.
+   */
+  | { type: 'verbatim'; provider: ProviderId; content: unknown[] };
 
 export interface Msg {
   role: 'user' | 'assistant';
@@ -23,6 +29,8 @@ export interface ToolSpec {
   name: string;
   description: string;
   parameters: object;
+  /** Written by somebody else, so it may use all of JSON Schema and not only what every provider takes. */
+  foreign?: boolean;
 }
 
 /** A single tool invocation requested by the model. */
@@ -55,6 +63,8 @@ export interface ChatResult {
   stopReason: StopReason;
   /** Extended-thinking / reasoning text, when the model emits it. */
   reasoning?: string;
+  /** The reply as sent, when it holds something that must be returned unchanged. */
+  verbatim?: Extract<ContentPart, { type: 'verbatim' }>;
 }
 
 export interface ChatRequest {
@@ -62,10 +72,13 @@ export interface ChatRequest {
   messages: Msg[];
   tools: ToolSpec[];
   maxTokens: number;
+  /** The same one for every turn of a conversation, aborted when it is over: for a client that keeps something open between turns. */
+  signal?: AbortSignal;
 }
 
 export type ProviderId =
   | 'anthropic'
+  | 'claude-code'
   | 'openai'
   | 'vertex'
   | 'bedrock'

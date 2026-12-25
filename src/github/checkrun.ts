@@ -1,4 +1,4 @@
-import type { ReviewFinding } from './review.js';
+import { renderIncomplete, type ReviewFinding } from './review.js';
 
 /**
  * A GitHub check run summarizing a review.
@@ -13,6 +13,10 @@ import type { ReviewFinding } from './review.js';
  */
 
 export const CHECK_RUN_NAME = 'ShipIT Forge Review';
+
+/** Forge's own ids on its checks, followed by the pull request, so that Re-run knows what to repeat. */
+export const REVIEW_CHECK = 'forge-review:';
+export const SCAN_CHECK = 'forge-scan:';
 
 /** GitHub caps annotations at 50 per request. */
 export const MAX_ANNOTATIONS = 50;
@@ -89,10 +93,14 @@ function cell(s: string): string {
  *   gh api repos/O/R/check-runs/ID --jq '.output.text
  *     | split("forge-severity: ")[1] | split(" -->")[0] | fromjson'
  */
-export function buildCheckRunOutput(findings: ReviewFinding[]): CheckRunOutput {
+export function buildCheckRunOutput(findings: ReviewFinding[], incomplete?: string): CheckRunOutput {
   const counts = countSeverities(findings);
-  const footer = `\n\n<!-- forge-severity: ${JSON.stringify(counts)} -->`;
+  const footer = `\n\n<!-- forge-severity: ${JSON.stringify(incomplete ? { ...counts, incomplete: true } : counts)} -->`;
+  const warning = incomplete ? `${renderIncomplete(incomplete)}\n\n` : '';
 
+  if (findings.length === 0 && incomplete) {
+    return { title: 'Review did not finish', summary: warning.trim(), text: `_No findings before it stopped._${footer}`, annotations: [] };
+  }
   if (findings.length === 0) {
     return {
       title: 'No issues found',
@@ -118,8 +126,8 @@ export function buildCheckRunOutput(findings: ReviewFinding[]): CheckRunOutput {
   ].filter(Boolean);
 
   return {
-    title: `${findings.length} finding${findings.length === 1 ? '' : 's'} — ${parts.join(', ')}`,
-    summary: `Found **${findings.length}** issue(s): ${parts.join(' · ')}.`,
+    title: `${incomplete ? 'Review did not finish — ' : ''}${findings.length} finding${findings.length === 1 ? '' : 's'} — ${parts.join(', ')}`,
+    summary: `${warning}Found **${findings.length}** issue(s): ${parts.join(' · ')}.`,
     text: `| Severity | File:Line | Issue |\n| --- | --- | --- |\n${rows}${footer}`,
     annotations: toAnnotations(findings),
   };
@@ -141,6 +149,7 @@ export function buildCheckRunRequest(
   repo: string,
   headSha: string,
   findings: ReviewFinding[],
+  incomplete?: string,
 ): CheckRunParams {
   return {
     owner,
@@ -149,6 +158,6 @@ export function buildCheckRunRequest(
     name: CHECK_RUN_NAME,
     status: 'completed',
     conclusion: 'neutral',
-    output: buildCheckRunOutput(findings),
+    output: buildCheckRunOutput(findings, incomplete),
   };
 }

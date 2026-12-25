@@ -1,4 +1,7 @@
+import { renderEvidence, type Proof } from './proof.js';
 import { commentMarker } from './threads.js';
+
+export { parseFindings, readFindings } from './readFindings.js';
 
 /** A single review finding, produced by the agent in review mode. */
 export interface ReviewFinding {
@@ -17,6 +20,12 @@ export interface ReviewFinding {
    * author shouldn't be held up by a bug they didn't write.
    */
   preExisting?: boolean;
+  /** The code the finding is about, copied from the file. */
+  evidence?: string;
+  /** Set by Forge when the file does not contain `evidence`. */
+  misquoted?: boolean;
+  /** Set by Forge when it reproduced the problem. */
+  proof?: Proof;
 }
 
 const SEVERITY_BADGE: Record<ReviewFinding['severity'], string> = {
@@ -43,7 +52,7 @@ export interface ReviewComment {
 }
 
 export interface ReviewPayload {
-  // ShipIT Forge NEVER approves a PR — only comments or requests changes.
+  // Never an approval: only the repository's policy gives one, in flows/approval.ts.
   event: 'REQUEST_CHANGES' | 'COMMENT';
   body: string;
   comments: ReviewComment[];
@@ -97,6 +106,7 @@ export function renderFindingBody(
       `<sub>Not offered as a committable suggestion: it does not fit the lines this comment is ` +
       `anchored to. Apply it where it belongs.</sub>\n\n</details>`;
   }
+  out += renderEvidence(f);
   // How to make it go away, said once, quietly. Both mechanisms already
   // existed and neither was discoverable: people were left with a comment and
   // no way to disagree with it except to argue in a reply.
@@ -114,8 +124,29 @@ export function renderFindingBody(
   return out;
 }
 
+/** What a reader has to know besides the findings a review posts. */
+export interface ReviewState {
+  /** Why the review did not finish. An unfinished review is never a pass. */
+  incomplete?: string;
+  /** Findings from an earlier review that are still there and nobody dismissed. */
+  stillOpen?: ReviewFinding[];
+}
+
+/** The warning on anything an unfinished review produced. */
+export function renderIncomplete(why: string): string {
+  return `⚠️ **This review did not finish:** ${why}. Treat it as no verdict, not as a pass. Comment \`/review\` to run it again.`;
+}
+
 /** Build a summary grouped by severity. */
-export function renderSummary(findings: ReviewFinding[], displayName: string): string {
+export function renderSummary(findings: ReviewFinding[], displayName: string, state: ReviewState = {}): string {
+  const open = state.stillOpen?.length ?? 0;
+  const notes = [
+    state.incomplete ? renderIncomplete(state.incomplete) : '',
+    open ? `${open} earlier finding${open === 1 ? ' is' : 's are'} still open on this pull request.` : '',
+  ].filter(Boolean);
+  if (findings.length === 0 && notes.length > 0) {
+    return `### ${displayName} review\n\n${notes.join('\n\n')}\n\n${state.incomplete ? 'Nothing was found before it stopped.' : 'Nothing new to flag.'}`;
+  }
   if (findings.length === 0) {
     return (
       `### ${displayName} review\n\n` +
@@ -123,8 +154,7 @@ export function renderSummary(findings: ReviewFinding[], displayName: string): s
       `- 🛡️ **Security checks** — SSRF, injection (SQL/command/template), broken auth/authz, ` +
       `hardcoded secrets, unsafe deserialization, path traversal, weak crypto.\n` +
       `- 🔧 **Code review** — correctness, error handling, missing tests, clarity.\n\n` +
-      `Nothing to flag. _This is a comment, not an approval — ${displayName} never approves PRs; ` +
-      `a human reviewer should approve and merge._`
+      `Nothing to flag. _This is a comment, not an approval._`
     );
   }
   const counts = findings.reduce<Record<string, number>>((acc, f) => {
@@ -139,14 +169,15 @@ export function renderSummary(findings: ReviewFinding[], displayName: string): s
   const sec = findings.filter((f) => f.lens === 'security').length;
   return (
     `### ${displayName} review\n\n` +
+    notes.map((n) => `${n}\n\n`).join('') +
     `Found **${findings.length}** issue(s) (${sec} security). ${tally}\n\n` +
     `See inline comments for details and suggested fixes.`
   );
 }
 
 /**
- * Choose the review verdict. ShipIT Forge never approves — it requests changes when
- * there's a High/Critical finding, otherwise comments. Approval is always left to a human.
+ * Choose the review verdict. It requests changes when there's a
+ * High/Critical finding, otherwise comments. It is never an approval.
  *
  * Pre-existing findings never trigger REQUEST_CHANGES: they are surfaced for
  * awareness, but blocking a PR on a bug it didn't introduce just punishes whoever
@@ -191,7 +222,13 @@ export function capNits(
  * Render a full-repo audit report (findings aren't tied to a PR diff, so they go
  * in one grouped markdown comment rather than inline). Sorted by severity.
  */
-export function renderAuditReport(findings: ReviewFinding[], displayName: string): string {
+export function renderAuditReport(findings: ReviewFinding[], displayName: string, unfinished = 0): string {
+  const partial = unfinished
+    ? `⚠️ **This audit is partial:** ${unfinished} specialist${unfinished === 1 ? '' : 's'} did not finish. The coverage map shows what was not tested.\n\n`
+    : '';
+  if (findings.length === 0 && unfinished) {
+    return `### 🛡️ ${displayName} security audit\n\n${partial}Nothing was found in the parts that were covered.`;
+  }
   if (findings.length === 0) {
     return `### 🛡️ ${displayName} security audit\n\n✅ No vulnerabilities found across the scanned code.`;
   }
@@ -207,7 +244,7 @@ export function renderAuditReport(findings: ReviewFinding[], displayName: string
     )
     .join('\n');
   return (
-    `### 🛡️ ${displayName} security audit\n\n` +
+    `### 🛡️ ${displayName} security audit\n\n${partial}` +
     `Found **${findings.length}** issue(s). ${counts.join(' · ')}\n\n${items}`
   );
 }
@@ -445,7 +482,7 @@ export function buildReviewPayload(
     ref?: string;
     /** Diff line text, so a misplaced suggestion is not offered as a commit. */
     lineText?: Map<string, Map<number, string>>;
-  } = {},
+  } & ReviewState = {},
 ): ReviewPayload {
   const displayName = opts.displayName ?? 'ShipIT Forge';
   const filtered = opts.securityOnly ? findings.filter((f) => f.lens === 'security') : findings;
@@ -473,14 +510,15 @@ export function buildReviewPayload(
     };
   });
 
-  let body = renderSummary(filtered, displayName);
+  const stillOpen = opts.securityOnly ? opts.stillOpen?.filter((f) => f.lens === 'security') : opts.stillOpen;
+  let body = renderSummary(filtered, displayName, { incomplete: opts.incomplete, stillOpen });
   if (opts.droppedNits && opts.droppedNits > 0) {
     body += `\n\n_Plus ${opts.droppedNits} similar minor item(s), withheld to keep this review actionable._`;
   }
   if (summaryOnly.length > 0) {
     body += `\n\n#### Additional findings (outside the diff)\n\n${outOfDiff(summaryOnly, opts.repoUrl, opts.ref)}`;
   }
-  return { event: chooseEvent(filtered), body, comments };
+  return { event: chooseEvent([...filtered, ...(stillOpen ?? [])]), body, comments };
 }
 
 /**
@@ -527,68 +565,4 @@ const HTML_BADGE: Record<ReviewFinding['severity'], string> = {
 /** A finding title comes from a model; it must not be able to close the tag. */
 function escapeHtml(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
-/**
- * Parse the agent's findings from its final text. The review prompt asks the
- * model to emit a JSON array (optionally inside a ```json fence). Returns [] on
- * any parse failure so a malformed response degrades to "no findings" instead of
- * crashing the review.
- */
-export function parseFindings(text: string): ReviewFinding[] {
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
-  const raw = fenced ? fenced[1]! : text;
-  const start = raw.indexOf('[');
-  const end = raw.lastIndexOf(']');
-  if (start === -1 || end === -1 || end < start) return [];
-  try {
-    const arr = JSON.parse(raw.slice(start, end + 1)) as unknown[];
-    return arr.filter(isFinding).map(normalise);
-  } catch {
-    return [];
-  }
-}
-
-/**
- * Make a parsed finding safe to use without checking every field again.
- *
- * The model writes this JSON, so every optional string can arrive as an
- * explicit `null` rather than an absent key — and `null` passes a
- * `!== undefined` guard on its way to `.split`, which is how one finding took
- * down a whole review after the model had already been paid for it.
- *
- * Normalising once here means the rest of the pipeline can treat these as the
- * strings their types claim they are. Cheaper than a guard at every use, and
- * it cannot be forgotten at a new one.
- */
-function normalise(f: ReviewFinding): ReviewFinding {
-  const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
-  const out: ReviewFinding = {
-    ...f,
-    body: str(f.body) ?? '',
-    category: str(f.category) ?? '',
-    lens: f.lens === 'security' ? 'security' : 'quality',
-    // A start after the end is not a range; GitHub rejects the comment outright.
-    startLine: typeof f.startLine === 'number' && f.startLine <= f.endLine ? f.startLine : f.endLine,
-  };
-  const suggestion = str(f.suggestion);
-  if (suggestion === undefined) delete out.suggestion;
-  else out.suggestion = suggestion;
-  return out;
-}
-
-function isFinding(x: unknown): x is ReviewFinding {
-  const f = x as Partial<ReviewFinding>;
-  return (
-    typeof f === 'object' &&
-    f !== null &&
-    typeof f.file === 'string' &&
-    typeof f.endLine === 'number' &&
-    typeof f.title === 'string' &&
-    (f.severity === 'critical' ||
-      f.severity === 'high' ||
-      f.severity === 'medium' ||
-      f.severity === 'low' ||
-      f.severity === 'info')
-  );
 }

@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { resolveInside } from './tools/jail.js';
 
 /**
  * Skills — named, reusable prompt packs.
@@ -196,14 +197,14 @@ export async function loadRepoSkills(cwd: string, extraDir?: string): Promise<Sk
   for (const dir of [...SKILL_DIRS, ...(extraDir ? [extraDir] : [])]) {
     let entries: string[];
     try {
-      entries = await fs.readdir(path.join(cwd, dir));
+      entries = await fs.readdir(await resolveInside(cwd, dir));
     } catch {
       continue;
     }
     for (const file of entries) {
       if (!file.endsWith('.md')) continue;
       try {
-        const text = await fs.readFile(path.join(cwd, dir, file), 'utf8');
+        const text = await fs.readFile(await resolveInside(cwd, path.join(dir, file)), 'utf8');
         const skill = parseSkillFile(file.replace(/\.md$/, ''), text);
         if (skill) out.push(skill);
       } catch {

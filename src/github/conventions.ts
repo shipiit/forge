@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { resolveInside } from '../agent/tools/jail.js';
 
 /**
  * Repository instruction files, the way Claude Code reads them.
@@ -10,8 +11,9 @@ import path from 'node:path';
  *   conventions used by every flow. In review, a newly introduced violation is a
  *   *nit*, not a blocker.
  * - **Review instructions** (`REVIEW.md`) — review-only, injected as the highest
- *   priority block so it overrides the default review guidance. Pasted verbatim:
- *   no import syntax, no file expansion.
+ *   priority block so it overrides the default review guidance. A line that is
+ *   only `@path` brings in that file, from the root one and one level deep. A
+ *   folder can have its own, which covers the files under it.
  *
  * Both are capped: a long instruction file dilutes the rules that matter, and an
  * unbounded one would blow out the context of every single call.
@@ -47,6 +49,10 @@ export const MAX_CONTEXT_BYTES = 8 * 1024;
 /** Cap for review instructions on their own. */
 export const MAX_REVIEW_BYTES = 8 * 1024;
 
+/** What the root REVIEW.md may bring in, on top of its own size. */
+const MAX_INCLUDES = 8;
+const MAX_INCLUDED_BYTES = 16 * 1024;
+
 export interface RepoInstructions {
   /** Concatenated project context, empty when no file is present. */
   projectContext: string;
@@ -60,7 +66,7 @@ export interface RepoInstructions {
 
 async function readCapped(dir: string, rel: string, cap: number): Promise<string | null> {
   try {
-    const body = await fs.readFile(path.join(dir, rel), 'utf8');
+    const body = await fs.readFile(await resolveInside(dir, rel), 'utf8');
     const trimmed = body.trim();
     if (!trimmed) return null;
     return trimmed.length > cap ? `${trimmed.slice(0, cap)}\n\n… (truncated at ${cap} bytes)` : trimmed;
@@ -69,8 +75,39 @@ async function readCapped(dir: string, rel: string, cap: number): Promise<string
   }
 }
 
-/** Read every instruction file present in the workspace. Never throws. */
-export async function loadRepoInstructions(cwd: string): Promise<RepoInstructions> {
+/** Replaces each line that is only `@path` with that file. A line that names no file stays as it is. */
+async function withIncludes(dir: string, rules: string): Promise<string> {
+  let left = MAX_INCLUDES;
+  let budget = MAX_INCLUDED_BYTES;
+  const out: string[] = [];
+  for (const line of rules.split('\n')) {
+    const rel = /^\s*(?:[-*]\s+)?@(\S+)\s*$/.exec(line)?.[1];
+    const body = rel && left > 0 && budget > 0 ? await readCapped(dir, rel, budget) : null;
+    if (body === null) {
+      out.push(line);
+      continue;
+    }
+    left--;
+    budget -= body.length;
+    out.push(`--- ${rel} ---`, body, `--- end of ${rel} ---`);
+  }
+  return out.join('\n');
+}
+
+/** Every REVIEW.md that covers a changed file: the root's, then each folder's above it, outermost first. */
+export function reviewRulePaths(changed: readonly string[]): string[] {
+  const folders = new Set<string>();
+  for (const file of changed) {
+    const parts = file.split('/').slice(0, -1);
+    parts.forEach((_, i) => folders.add(parts.slice(0, i + 1).join('/')));
+  }
+  const depth = (folder: string) => folder.split('/').length;
+  const nested = [...folders].sort((a, b) => depth(a) - depth(b) || a.localeCompare(b));
+  return [REVIEW_INSTRUCTIONS_FILE, ...nested.map((folder) => `${folder}/${REVIEW_INSTRUCTIONS_FILE}`)];
+}
+
+/** Read every instruction file present in the workspace. `changed` brings in the REVIEW.md of those files' folders. Never throws. */
+export async function loadRepoInstructions(cwd: string, changed: readonly string[] = []): Promise<RepoInstructions> {
   const found: string[] = [];
   const parts: string[] = [];
   let budget = MAX_CONTEXT_BYTES;
@@ -84,8 +121,17 @@ export async function loadRepoInstructions(cwd: string): Promise<RepoInstruction
     budget -= body.length;
   }
 
-  const review = await readCapped(cwd, REVIEW_INSTRUCTIONS_FILE, MAX_REVIEW_BYTES);
-  if (review !== null) found.push(REVIEW_INSTRUCTIONS_FILE);
+  const rules: string[] = [];
+  let reviewBudget = MAX_REVIEW_BYTES;
+  for (const rel of reviewRulePaths(changed)) {
+    if (reviewBudget <= 0) break;
+    const body = await readCapped(cwd, rel, reviewBudget);
+    if (body === null) continue;
+    found.push(rel);
+    reviewBudget -= body.length;
+    const folder = path.posix.dirname(rel);
+    rules.push(folder === '.' ? await withIncludes(cwd, body) : `## These apply only to files under \`${folder}/\`, and win over the rules above for them\n\n${body}`);
+  }
 
   let securityGuidance = '';
   for (const rel of SECURITY_GUIDANCE_FILES) {
@@ -98,7 +144,7 @@ export async function loadRepoInstructions(cwd: string): Promise<RepoInstruction
 
   return {
     projectContext: parts.join('\n\n'),
-    reviewInstructions: review ?? '',
+    reviewInstructions: rules.join('\n\n'),
     securityGuidance,
     found,
   };

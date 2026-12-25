@@ -2,7 +2,8 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import type { ContentPart } from '../../providers/types.js';
-import { type Tool, type ToolContext, safeResolve, textPart, withSecurityNotes } from './types.js';
+import { resolveInside } from './jail.js';
+import { type Tool, textPart, withSecurityNotes } from './types.js';
 
 const MIME_BY_EXT: Record<string, string> = {
   '.png': 'image/png',
@@ -52,7 +53,7 @@ export const readFile: Tool = {
       }),
       args,
     );
-    const abs = safeResolve(ctx.cwd, rel);
+    const abs = await resolveInside(ctx.cwd, rel);
     const body = await fs.readFile(abs, 'utf8');
 
     if (offset === undefined && limit === undefined && body.length <= MAX_READ_CHARS) {
@@ -91,7 +92,7 @@ export const writeFile: Tool = {
   },
   async run(args, ctx): Promise<ContentPart[]> {
     const { path: rel, content } = parse(z.object({ path: z.string(), content: z.string() }), args);
-    const abs = safeResolve(ctx.cwd, rel);
+    const abs = await resolveInside(ctx.cwd, rel);
     await fs.mkdir(path.dirname(abs), { recursive: true });
     await fs.writeFile(abs, content, 'utf8');
     return textPart(withSecurityNotes(ctx, rel, content, `Wrote ${content.length} bytes to ${rel}.`));
@@ -116,17 +117,18 @@ export const editFile: Tool = {
   },
   async run(args, ctx): Promise<ContentPart[]> {
     const { path: rel, old_string, new_string } = parse(
-      z.object({ path: z.string(), old_string: z.string(), new_string: z.string() }),
+      z.object({ path: z.string(), old_string: z.string().min(1), new_string: z.string() }),
       args,
     );
-    const abs = safeResolve(ctx.cwd, rel);
+    const abs = await resolveInside(ctx.cwd, rel);
     const body = await fs.readFile(abs, 'utf8');
     const first = body.indexOf(old_string);
     if (first === -1) throw new Error(`old_string not found in ${rel}.`);
     if (body.indexOf(old_string, first + 1) !== -1) {
       throw new Error(`old_string is not unique in ${rel}; include more surrounding context.`);
     }
-    const updated = body.replace(old_string, new_string);
+    // Spliced, not `replace`d: a replacement string gives `$&` and `$'` meaning.
+    const updated = body.slice(0, first) + new_string + body.slice(first + old_string.length);
     await fs.writeFile(abs, updated, 'utf8');
     // Scan only the inserted text: warning about pre-existing patterns elsewhere
     // in a large file would be noise the agent can't act on.
@@ -145,7 +147,7 @@ export const listDir: Tool = {
   },
   async run(args, ctx): Promise<ContentPart[]> {
     const { path: rel } = parse(z.object({ path: z.string().optional() }), args ?? {});
-    const abs = safeResolve(ctx.cwd, rel ?? '.');
+    const abs = await resolveInside(ctx.cwd, rel ?? '.');
     const entries = await fs.readdir(abs, { withFileTypes: true });
     const lines = entries
       .map((e) => (e.isDirectory() ? `${e.name}/` : e.name))
@@ -174,7 +176,7 @@ export const readImage: Tool = {
     const ext = path.extname(rel).toLowerCase();
     const mime = MIME_BY_EXT[ext];
     if (!mime) throw new Error(`Unsupported image type: ${ext || '(none)'}.`);
-    const abs = safeResolve(ctx.cwd, rel);
+    const abs = await resolveInside(ctx.cwd, rel);
     const buf = await fs.readFile(abs);
     return [{ type: 'image', mime, dataB64: buf.toString('base64') }];
   },

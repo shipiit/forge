@@ -84,6 +84,14 @@ describe('tracking a run', () => {
     expect(row.usd_uncached).toBeGreaterThan(row.usd);
   });
 
+  it('prices each segment by the model that did it', async () => {
+    await run(async (r) => {
+      r.add(segment({ model: 'gpt-4o-mini', usage: { inputTokens: 1_000_000, outputTokens: 0 } }));
+      r.add(segment({ model: 'gpt-4.1', usage: { inputTokens: 1_000_000, outputTokens: 0 } }));
+    });
+    expect(rows('SELECT usd FROM runs')[0]?.usd).toBeCloseTo(2.15);
+  });
+
   it('reports the segment that ran out of money, not the one that finished', async () => {
     // Reporting the last segment's reason would hide the truncation that matters.
     await run(async (r) => {

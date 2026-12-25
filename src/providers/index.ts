@@ -7,6 +7,8 @@ import { VertexAdapter } from './vertex.js';
 import { BedrockAdapter } from './bedrock.js';
 import { COMPATIBLE_PROVIDERS, createCompatibleClient, isCompatibleProvider } from './compatible.js';
 import { FallbackClient } from './fallback.js';
+import { ClaudeCodeAdapter } from './claudeCode/index.js';
+import { findClaude } from './claudeCode/program.js';
 
 export interface ProviderConfig {
   provider: ProviderId;
@@ -16,6 +18,7 @@ export interface ProviderConfig {
 
 export const SUPPORTED_PROVIDERS: ProviderId[] = [
   'anthropic',
+  'claude-code',
   'openai',
   'gemini',
   'vertex',
@@ -43,6 +46,7 @@ export interface ProviderRequirement {
 
 export const PROVIDER_REQUIREMENTS: Record<string, ProviderRequirement> = {
   anthropic: { label: 'Anthropic', credentials: ['ANTHROPIC_API_KEY'], modelEnv: 'ANTHROPIC_MODEL' },
+  'claude-code': { label: 'Claude Code (your own subscription)', credentials: ['CLAUDE_CODE_OAUTH_TOKEN'], modelEnv: 'FORGE_CLAUDE_CODE_MODEL' },
   openai: { label: 'OpenAI', credentials: ['OPENAI_API_KEY'], modelEnv: 'OPENAI_MODEL' },
   gemini: { label: 'Gemini API', credentials: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'], modelEnv: 'GEMINI_MODEL' },
   vertex: {
@@ -67,6 +71,17 @@ export const PROVIDER_REQUIREMENTS: Record<string, ProviderRequirement> = {
   },
   fake: { label: 'Fake (no credentials)', credentials: [] },
 };
+
+/**
+ * The provider to use. The Action always names one, `anthropic` unless the
+ * workflow says otherwise, so a Claude Code token on its own is what tells
+ * which kind of Claude is meant.
+ */
+export function chooseProvider(asked: string | undefined, env: NodeJS.ProcessEnv = process.env): ProviderId {
+  const onlyToken = Boolean(env.CLAUDE_CODE_OAUTH_TOKEN) && !env.ANTHROPIC_API_KEY;
+  if (onlyToken && (!asked || asked === 'anthropic')) return 'claude-code';
+  return (asked || 'anthropic') as ProviderId;
+}
 
 export interface CheckResult {
   provider: ProviderId;
@@ -108,6 +123,14 @@ export function checkProvider(provider: ProviderId, env: NodeJS.ProcessEnv = pro
     if (env[name]) satisfied.push(name);
     else problems.push(`${req.label} requires ${name}.`);
   }
+  if (provider === 'claude-code') {
+    if (problems.length > 0) problems.push('Make one with `claude setup-token` in your own terminal.');
+    const { problem } = findClaude(env);
+    if (problem) problems.push(problem);
+  }
+  if (provider === 'anthropic' && env.ANTHROPIC_API_KEY?.startsWith('sk-ant-oat')) {
+    problems.push('ANTHROPIC_API_KEY holds a Claude Code token, which only works through Claude Code. Set it as CLAUDE_CODE_OAUTH_TOKEN and use LLM_PROVIDER=claude-code.');
+  }
   if (req.modelEnv && env[req.modelEnv]) satisfied.push(req.modelEnv);
 
   return { provider, label: req.label, ok: problems.length === 0, problems, satisfied };
@@ -140,21 +163,23 @@ function demoScript(task: string) {
 }
 
 /** Construct a single adapter, with no fallback wrapping. */
-function createSingleClient(config: ProviderConfig, opts: { demoTask?: string } = {}): LLMClient {
+export function createSingleClient(config: ProviderConfig, opts: { demoTask?: string } = {}, env: NodeJS.ProcessEnv = process.env): LLMClient {
   const provider = config.provider;
 
   if (provider === 'fake') {
     return new FakeLLMClient(opts.demoTask ? demoScript(opts.demoTask) : []);
   }
 
-  const check = checkProvider(provider);
+  const check = checkProvider(provider, env);
   if (!check.ok) throw new Error(check.problems.join(' '));
 
   switch (provider) {
     case 'anthropic':
-      return new AnthropicAdapter({ apiKey: process.env.ANTHROPIC_API_KEY, model: config.model });
+      return new AnthropicAdapter({ apiKey: env.ANTHROPIC_API_KEY, model: config.model });
+    case 'claude-code':
+      return new ClaudeCodeAdapter({ model: config.model, env });
     case 'openai':
-      return new OpenAIAdapter({ apiKey: process.env.OPENAI_API_KEY, model: config.model });
+      return new OpenAIAdapter({ apiKey: env.OPENAI_API_KEY, model: config.model });
     case 'gemini':
       return new GeminiAdapter({ model: config.model });
     case 'vertex':

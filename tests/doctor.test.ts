@@ -3,6 +3,16 @@ import { buildDoctorReport, renderDoctorReport } from '../src/doctor.js';
 
 const EMPTY = {} as NodeJS.ProcessEnv;
 
+describe('MCP servers in the report', () => {
+  const value = (raw: string, extra = {}) => buildDoctorReport({ FORGE_MCP_SERVERS: raw, ...extra }).settings.find((s) => s.name === 'FORGE_MCP_SERVERS')?.value;
+  it('are listed with their tools, or with what is wrong, and never a credential', () => {
+    const def = (repos: string) => `l: { url: "https://l.example.com/", tools: [a, b], headers: { Authorization: "Bearer \${L_TOKEN}" } ${repos} }`;
+    expect(value(def(', repos: ["o/*"]'), { L_TOKEN: 'super-secret-value' })).toBe('l (a, b)');
+    expect(value(def(''), { L_TOKEN: 'super-secret-value' })).toMatch(/repos/);
+    expect(value('')).toBeUndefined();
+  });
+});
+
 describe('forge doctor', () => {
   it('defaults the active provider to anthropic and flags it unconfigured', () => {
     const report = buildDoctorReport(EMPTY);
@@ -37,6 +47,12 @@ describe('forge doctor', () => {
     expect(byName.FORGE_MAX_OUTPUT_TOKENS).toContain('16384');
   });
 
+  it('says how agent commands are isolated', () => {
+    const report = buildDoctorReport(EMPTY, 'seatbelt — no network, no host files');
+    expect(renderDoctorReport(report)).toMatch(/FORGE_SANDBOX\s+seatbelt — no network/);
+    expect(renderDoctorReport(buildDoctorReport(EMPTY))).not.toContain('FORGE_SANDBOX');
+  });
+
   it('renders a warning when the active provider is unusable', () => {
     const text = renderDoctorReport(buildDoctorReport(EMPTY));
     expect(text).toContain('not configured');
@@ -61,6 +77,6 @@ describe('forge doctor', () => {
       buildDoctorReport({ OPENAI_API_KEY: 'x', GROQ_API_KEY: 'y' } as NodeJS.ProcessEnv),
     );
     // openai + groq + ollama (needs nothing) = 3
-    expect(text).toContain('3 of 9 providers ready');
+    expect(text).toContain('3 of 10 providers ready');
   });
 });

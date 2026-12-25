@@ -228,6 +228,13 @@ export class SQLiteRecorder implements Recorder {
     );
   }
 
+  /** Throws when the database cannot answer: a cap that cannot be checked must not look like nothing was spent. */
+  spentSince(since: number, repo?: { owner: string; repo: string }): number {
+    const where = repo ? ' AND owner = ? AND repo = ?' : '';
+    const row = this.db.prepare(`SELECT COALESCE(SUM(usd), 0) AS usd FROM runs WHERE started_at >= ?${where}`).get(since, ...(repo ? [repo.owner, repo.repo] : []));
+    return Number(row?.usd ?? 0);
+  }
+
   /**
    * Delete what has aged out. Returns what it removed, so a caller can log it.
    * Runs, turns, and findings are kept — they are the trend data and they are

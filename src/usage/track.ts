@@ -56,7 +56,7 @@ function accumulate(total: Usage, next: Usage): Usage {
  * the truncation that matters.
  */
 function worstStop(stops: string[]): string | undefined {
-  return stops.find((s) => s === 'budget') ?? stops.find((s) => s === 'limit') ?? stops[stops.length - 1];
+  return stops.find((s) => s === 'budget') ?? stops.find((s) => s !== 'end') ?? stops[stops.length - 1];
 }
 
 /**
@@ -88,6 +88,9 @@ export async function tracked<T>(
   }
 
   let usage = zero();
+  // Added up per segment: one may have run on another model, at another price.
+  let usd = 0;
+  let usdUncached = 0;
   let iterations = 0;
   const stops: string[] = [];
   let resultUrl: string | undefined;
@@ -103,6 +106,9 @@ export async function tracked<T>(
       usage = accumulate(usage, result.usage);
       iterations += result.iterations;
       stops.push(result.stoppedBy);
+      const cost = estimateCost(result.usage, result.model ?? opts.client.model);
+      usd += cost.usd;
+      usdUncached += cost.usdWithoutCache;
       // Collected rather than written per segment: every artifact of a run
       // shares one path, so writing here would have each segment overwrite the
       // last and leave a stale row behind for each.
@@ -138,7 +144,6 @@ export async function tracked<T>(
           /* the run is the point; its transcript is a nice-to-have */
         }
       }
-      const cost = estimateCost(usage, opts.client.model);
       const message = error instanceof Error ? error.message : error ? String(error) : undefined;
       try {
         await recorder.endRun(id, {
@@ -147,8 +152,8 @@ export async function tracked<T>(
           iterations,
           ...(worstStop(stops) ? { stoppedBy: worstStop(stops) } : {}),
           usage,
-          usd: cost.usd,
-          usdUncached: cost.usdWithoutCache,
+          usd,
+          usdUncached,
           ...(resultUrl ? { resultUrl } : {}),
           ...(message ? { error: message } : skipped ? { error: skipped } : {}),
         });

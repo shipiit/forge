@@ -32,7 +32,7 @@ describe('Anthropic extended thinking', () => {
   });
 
   it('sends a thinking budget when configured', async () => {
-    const { adapter, captured } = anthropicWith({ thinkingBudget: 2048 });
+    const { adapter, captured } = anthropicWith({ model: 'claude-opus-4-5', thinkingBudget: 2048 });
     await adapter.chat({ system: 'S', messages, tools, maxTokens: 4000 });
     expect(captured().thinking).toEqual({ type: 'enabled', budget_tokens: 2048 });
   });
@@ -40,7 +40,7 @@ describe('Anthropic extended thinking', () => {
   it('raises max_tokens above the thinking budget', async () => {
     // Thinking tokens are spent out of max_tokens, so a budget larger than the
     // requested output cap would be rejected by the API.
-    const { adapter, captured } = anthropicWith({ thinkingBudget: 8000 });
+    const { adapter, captured } = anthropicWith({ model: 'claude-opus-4-5', thinkingBudget: 8000 });
     await adapter.chat({ system: 'S', messages, tools, maxTokens: 1000 });
     expect(captured().max_tokens).toBeGreaterThan(8000);
   });
