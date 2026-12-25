@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -92,6 +92,45 @@ describe('run_bash', () => {
       expect(text).toContain(process.env.PATH!);
       expect(text).toMatch(/^0$/m);
     });
+  });
+});
+
+describe('run_bash network', () => {
+  const fetchOut = `node -e "fetch('http://192.0.2.1')"`;
+
+  // A stand-in bwrap that reports how it was called, so this runs on machines whose
+  // kernel refuses namespaces. tests/agent/sandbox.test.ts checks the real isolation.
+  describe.skipIf(process.platform !== 'linux')('where bubblewrap works', () => {
+    const realPath = process.env.PATH;
+    let bin: string;
+    beforeEach(async () => {
+      bin = await fs.mkdtemp(path.join(os.tmpdir(), 'forge-bwrap-'));
+      await fs.writeFile(path.join(bin, 'bwrap'), '#!/bin/sh\necho "bwrap $*"\n', { mode: 0o755 });
+      process.env.PATH = `${bin}${path.delimiter}${realPath}`;
+      vi.resetModules(); // the backend is detected once per process
+    });
+    afterEach(async () => {
+      process.env.PATH = realPath;
+      vi.resetModules();
+      await fs.rm(bin, { recursive: true, force: true });
+    });
+
+    it('starts the command cut off from the network, whatever program would use it', async () => {
+      const fresh = await import('../../../src/agent/tools/bash.js');
+      const out = (await fresh.runBash.run({ command: fetchOut }, ctx))[0] as { text: string };
+      expect(out.text).toContain('bwrap --unshare-all');
+      expect(out.text).not.toContain('--share-net');
+    });
+
+    it('gives a step that asks for it, such as installing dependencies, the network', async () => {
+      const fresh = await import('../../../src/agent/tools/bash.js');
+      const out = (await fresh.runCommand('npm ci', ctx, { network: true }))[0] as { text: string };
+      expect(out.text).toContain('--share-net');
+    });
+  });
+
+  it('does not tell the model the network is blocked on every machine', () => {
+    expect(JSON.stringify(runBash.spec)).toMatch(/not every machine can block the network/i);
   });
 });
 

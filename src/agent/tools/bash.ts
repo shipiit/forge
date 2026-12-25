@@ -124,7 +124,11 @@ export const runBash: Tool = {
     parameters: {
       type: 'object',
       properties: {
-        command: { type: 'string', description: 'The shell command to run.' },
+        command: {
+          type: 'string',
+          description:
+            'The shell command to run. Do not use the network even if it answers: not every machine can block the network.',
+        },
         timeout_ms: { type: 'number', description: 'Optional timeout in milliseconds.' },
       },
       required: ['command'],
