@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execa } from 'execa';
 import { changedFiles, parseDiffValidLines, parseDiffLineText } from '../../src/github/review.js';
-import { seedChangedFiles } from '../../src/github/handlers.js';
+import { seedChangedFiles } from '../../src/github/flows/context.js';
 import { runScanners, secretsScanner } from '../../src/scan/index.js';
 
 // A pull request controls the content of its diff, not its headers. An added
