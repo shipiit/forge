@@ -1,5 +1,91 @@
 # Changelog
 
+## 2.5.0
+
+### Setup and models
+- **`forge setup` asks for everything in order**: the model, where Forge runs, the credentials. It then checks that the
+  model answers, or writes the workflow for GitHub Actions. Credentials are not shown while typing, and an existing
+  `.env` keeps its other lines.
+- **`forge start`** runs the App and the dashboard, and creates the App with its settings filled in from any folder.
+  `--org` creates it for an organization.
+- **Your own Claude subscription** (`claude-code`): runs through the Claude Code program with a `claude setup-token`
+  token, on the command line, on a server and in the Action. For your own repositories.
+- **`forge models`** lists what each provider offers today, with sizes and prices.
+- **The default Claude model is Opus 5.6**, which needs 30-day data retention; set `ANTHROPIC_MODEL=claude-opus-5-5`
+  without it. `FORGE_EFFORT` sets how hard Claude works.
+- **A request a Claude 5 model declines is answered by another Claude model**, at that model's price.
+  `FORGE_REFUSAL_FALLBACK=0` turns this off. A refusal is never taken for an answer.
+- A long conversation that was shortened could be refused by the newest Claude models. Fixed.
+
+### Security
+- **The agent's commands run isolated**, with an environment that names no credential: bubblewrap on Linux, Seatbelt
+  on macOS, otherwise an unprivileged user (this is what the Action's container allows; it cannot block the network).
+  `FORGE_SANDBOX=required` refuses to run commands without real isolation. `forge doctor` says which one you have.
+- **GitHub tokens are never stored in a checkout**, and what Forge posts has its own credentials removed.
+- **A command can no longer read the token `actions/checkout` leaves in the job's workspace.**
+- `.pem`, `.key` and nested `.env` files stay out of Docker images.
+
+### Review
+- **A rebase or force-push no longer starts from zero**: only files whose change says something else are read again.
+- **`/review stop`** ends automatic reviews on one pull request. **Re-run** in the Checks tab repeats a review or scan.
+- `@file` lines in the root `REVIEW.md` bring in that file.
+- **A review that did not finish says so** and never passes the check. A cut-off answer used to read as "no findings".
+- A folder can have its own `REVIEW.md`. Replies to findings from owners, members and collaborators inform later reviews.
+
+### Looking after a pull request
+- **`/steward` keeps a pull request ready to merge**: it fixes failing CI, answers reviews with commits and replies in
+  their threads, and resolves conflicts with the base branch. `/steward stop` ends it, also in the middle of a run. It
+  never merges, approves or force-pushes, and hands over after `steward_max_pushes` commits (10).
+- **Another system can start a routine** with GitHub's `repository_dispatch` API.
+
+### Findings with proof
+- **Every finding quotes its code, and Forge checks the quote** against the file. One that is not there is marked.
+- **Another provider's model can verify** what the first one found: `verify_provider`, `verify_model`. Each model is
+  priced at its own rate in the cost line and on the dashboard.
+- **`prove_findings` reproduces serious findings**: a test that fails with the change and passes without it, run by
+  Forge in clean checkouts. Off by default.
+
+### Approvals, signed commits and tools
+- **An approval policy** (`approvals`): a check that says whether a pull request needs a person, and why. With
+  `mode: approve` Forge approves the commit it read, and withdraws that on any push. Off unless a repository adds it.
+- **Commits signed by GitHub** (`signed_commits`), for repositories that require signatures.
+- **Tools from MCP servers** for fixes, answers and routines. The operator defines servers and lists their tools; a
+  repository picks by name. Speaks the 2026-07-28 protocol and the session-based ones before it. No new dependency.
+
+### App and Action
+- **Both decide what to do in the same place**, so `.github/agent.yml` means the same in each. The App now also opens
+  a pull request on the `agent-fix` label, and honours drafts, filters and `review_behavior`.
+- `@shipit-forge` in a review thread knows the lines and the talk, runs the tests, and answers in that thread.
+- CI fixes read the failing job's log.
+- **The Action has outputs** (`result`, `findings`, `blocking`, `pull-request-url`, `report`) and writes a job summary.
+- New settings: `assignee_trigger`, `allowed_bots`, `base_branch`, `branch_prefix`, `include_comments_by_actor` and
+  `exclude_comments_by_actor`, each also an Action input.
+- **Spend caps per month**, for a repository (`spend_cap_per_month_usd`) and a server (`FORGE_SPEND_CAP_MONTH`).
+- `workflow_dispatch` and `schedule` can start a routine by name, a skill or a prompt.
+- What Forge's own install and final test run leave behind, such as a new lockfile or `node_modules`, is no longer
+  committed with a fix.
+
+### Dashboard
+- **Delivered** lists what runs left behind: pull requests, commits, issues and reports. **Tools** shows how each tool is
+  used, how often it fails and how long it takes.
+- **Rewritten.** Overview, Runs, Findings, Delivered, Spend, Tools and Settings, in light and dark, down to phone width.
+  Search, sorting and paging happen on the server, filters live in the address, and runs and findings export to CSV.
+- Overview compares with the period before, and lists what needs attention: new critical findings, repeated failures,
+  runs that never finished, tools that often fail.
+- **An unauthenticated request for `//` or `/%zz` stopped the whole process**, the App's webhooks with it. Fixed.
+- The session is in a cookie scripts cannot read. It ends after 12 idle hours and after 7 days in any case. Settings
+  lists and ends sessions, and sign-ins, exports and opened transcripts are written to an audit trail.
+- The page runs under a strict content policy, an unknown username takes as long to refuse as a wrong password, and
+  database errors are no longer shown to the caller.
+- **Upgrading signs everybody out once.**
+- **Breaking: `?token=` in an address is refused.** Send `Authorization: Bearer`, or open the link `forge dashboard` prints.
+
+### Fixed
+- The example workflows review a draft once it is marked ready, and show how to have failing CI fixed. GitHub never
+  starts a workflow for a `check_suite` that Actions created, so the workflow builder now offers `workflow_run`.
+- **GitHub Enterprise Server: the App could not work there.** `GHES_HOSTNAME` alone is now enough.
+- The default Bedrock model is `openai.gpt-oss-120b-1:0`.
+
 ## 2.4.0
 
 ### Security
