@@ -3,7 +3,7 @@ import { resolveInside } from '../../agent/tools/jail.js';
 import { inTestFile, mergeFindings, runScanners } from '../../scan/index.js';
 import { fetchDependabotFindings } from '../dependabot.js';
 import { renderReviewed, reviewParts, type Reviewed } from '../incremental.js';
-import { fetchPrDiff } from '../pr.js';
+import { fetchPrDiff } from '../prDiff.js';
 import { changedFiles, parseDiffValidLines, renderIncomplete, scopeFindingsToDiff, type ReviewFinding } from '../review.js';
 import { parseSarif } from '../sarif.js';
 import { combineResults } from '../verify.js';
@@ -70,7 +70,7 @@ async function doPrReview(deps: HandlerDeps, args: ReviewArgs): Promise<void> {
 async function reviewInto(deps: HandlerDeps, args: ReviewArgs, ackId: number, last: Reviewed | undefined): Promise<void> {
   const { octokit, token, log } = deps;
   const pr = (await octokit.rest.pulls.get({ owner: args.owner, repo: args.repo, pull_number: args.pullNumber })).data;
-  const fullDiff = await fetchPrDiff(octokit, args.owner, args.repo, args.pullNumber);
+  const fullDiff = await fetchPrDiff(octokit, args);
   const kept = withoutIgnored(fullDiff, deps.ignorePaths ?? []);
   const scope = await reviewScope(deps, args, kept, pr.head.sha, last);
   const now: Reviewed = { sha: pr.head.sha, parts: reviewParts(kept) };

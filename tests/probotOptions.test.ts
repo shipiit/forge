@@ -61,6 +61,7 @@ describe('the App on GitHub Enterprise Server', () => {
 
   it('reads the environment when asked, since .env is loaded late', () => {
     const options = probotOptions();
+    vi.stubEnv('GITHUB_API_URL', ''); // set in every GitHub workflow
     vi.stubEnv('GHES_HOSTNAME', 'late.example.com');
     expect(options.env?.GHE_HOST).toBe('late.example.com');
   });

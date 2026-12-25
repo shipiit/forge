@@ -5,7 +5,7 @@ import { editToolset } from '../../agent/tools/registry.js';
 import type { ContentPart } from '../../providers/types.js';
 import { stripHidden, UNTRUSTED_NOTE } from '../context.js';
 import { loadRepoInstructions, renderProjectContextBlock } from '../conventions.js';
-import { fetchPrDiff } from '../pr.js';
+import { fetchPrDiff } from '../prDiff.js';
 import type { ReviewComment } from '../reviewComments.js';
 import { stoppedEarly } from '../verify.js';
 import { realWorkspace, type Workspace } from '../workspace.js';
@@ -48,7 +48,7 @@ export function describeThread(thread: readonly ReviewComment[]): string {
 /** Everything somebody reading the pull request would have in front of them. */
 export async function pullContext(deps: HandlerDeps, at: PullAt, pr: { title: string; body: string | null }): Promise<string> {
   const [diff, comments] = await Promise.all([
-    fetchPrDiff(deps.octokit, at.owner, at.repo, at.pullNumber),
+    fetchPrDiff(deps.octokit, at),
     peopleSaid(deps, { ...at, issueNumber: at.pullNumber }),
   ]);
   const discussion = comments.map((c) => `@${c.user}: ${stripHidden(c.body)}`).join('\n\n').slice(-MAX_TALK);

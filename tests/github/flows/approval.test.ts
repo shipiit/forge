@@ -109,6 +109,32 @@ describe('approving after a review', () => {
     expect(pr.approved()).toHaveLength(0);
   });
 
+  it.each([
+    ['is reviewed from the list of files when GitHub refuses the diff', '@@ -1 +1 @@\n-y=1\n+y=2', 1],
+    ['is reviewed but not approved when a file came without its changes', undefined, 0],
+  ])('%s', async (_name, patch, approvals) => {
+    const pr = setup();
+    const { octokit } = pr.deps;
+    const request = octokit.request;
+    octokit.request = async (route, p) => {
+      if (route.endsWith('/{pull_number}')) throw Object.assign(new Error('too_large'), { status: 406 });
+      return request(route, p);
+    };
+    octokit.rest.pulls.listFiles = async () => ({ data: [] });
+    const files: unknown[] = [
+      { filename: 'a.js', status: 'modified', changes: 2, patch: '@@ -1 +1 @@\n-x=1\n+x=2' },
+      { filename: 'b.js', status: 'modified', changes: 2, ...(patch ? { patch } : {}) },
+    ];
+    octokit.paginate = async <T>(route: unknown, p: Record<string, unknown>) => {
+      if (route === octokit.rest.pulls.listFiles) return files as T[];
+      return (await (typeof route === 'function' ? route(p) : request(String(route), p))).data as T[];
+    };
+    await pr.review();
+    expect(pr.seen.requests.length).toBeGreaterThan(0);
+    expect(JSON.stringify(pr.seen.requests)).toContain('+++ b/b.js');
+    expect(pr.approved()).toHaveLength(approvals);
+  });
+
   it('reads all of it again after a push, not only what moved', async () => {
     const pr = setup({ world: { comments: [{ id: 5, login: BOT, body: `<!-- forge-review -->\n\n${reviewedMarker(OLD)}` }], compare: { status: 'ahead', files: [] } } });
     await pr.review({ incremental: true });

@@ -14,7 +14,8 @@ import {
   type HistoryEntry,
 } from '../history.js';
 import { DEFAULT_BRANCH_PREFIX } from '../names.js';
-import { fetchPrDiff, openPullRequest } from '../pr.js';
+import { openPullRequest } from '../pr.js';
+import { fetchPrDiff } from '../prDiff.js';
 import { realWorkspace } from '../workspace.js';
 import { watch, progress, pick, prompt, withLock } from './agentRun.js';
 import type { HandlerDeps } from './deps.js';
@@ -49,7 +50,7 @@ async function doHistory(
   let diff = '';
   let sha: string | undefined;
   if (args.pullNumber) {
-    diff = await fetchPrDiff(octokit, args.owner, args.repo, args.pullNumber);
+    diff = await fetchPrDiff(octokit, { owner: args.owner, repo: args.repo, pullNumber: args.pullNumber });
   } else {
     try {
       const res = await octokit.request('GET /repos/{owner}/{repo}/commits/{ref}', {

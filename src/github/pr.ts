@@ -1,5 +1,7 @@
 /** Thin wrappers over the GitHub REST API for opening PRs and posting reviews. */
 
+import type { ChangedFile } from './prDiff.js';
+
 export interface OctokitLike {
   rest: {
     pulls: {
@@ -13,7 +15,7 @@ export interface OctokitLike {
        * so that enabling it does not block every merge on historic findings.
        * Absent, the gate covers the whole tree — stricter, never looser.
        */
-      listFiles?(params: Record<string, unknown>): Promise<{ data: Array<{ filename: string }> }>;
+      listFiles?(params: Record<string, unknown>): Promise<{ data: ChangedFile[] }>;
     };
     issues: {
       createComment(params: Record<string, unknown>): Promise<{ data: { id: number; html_url?: string } }>;
@@ -104,20 +106,4 @@ export function composeFixPrBody(opts: {
     (opts.testOutput ? `\n<details><summary>test output</summary>\n\n\`\`\`\n${opts.testOutput}\n\`\`\`\n</details>\n` : '') +
     `\n---\nCloses #${opts.issueNumber}\n`
   );
-}
-
-/** Fetch a PR's unified diff via the `application/vnd.github.v3.diff` media type. */
-export async function fetchPrDiff(
-  octokit: OctokitLike,
-  owner: string,
-  repo: string,
-  pull_number: number,
-): Promise<string> {
-  const res = await octokit.request('GET /repos/{owner}/{repo}/pulls/{pull_number}', {
-    owner,
-    repo,
-    pull_number,
-    headers: { accept: 'application/vnd.github.v3.diff' },
-  });
-  return res.data as string;
 }

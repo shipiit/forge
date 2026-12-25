@@ -28,6 +28,7 @@
 ### Review
 - **A rebase or force-push no longer starts from zero**: only files whose change says something else are read again.
 - **`/review stop`** ends automatic reviews on one pull request. **Re-run** in the Checks tab repeats a review or scan.
+- **Pull requests of more than 300 files are reviewed.** GitHub refuses to give their diff, and the review used to stop there.
 - `@file` lines in the root `REVIEW.md` bring in that file.
 - **A review that did not finish says so** and never passes the check. A cut-off answer used to read as "no findings".
 - A folder can have its own `REVIEW.md`. Replies to findings from owners, members and collaborators inform later reviews.
