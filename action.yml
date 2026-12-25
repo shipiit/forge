@@ -7,7 +7,7 @@ branding:
 
 inputs:
   provider:
-    description: 'LLM provider: anthropic | openai | gemini | vertex | bedrock | groq | together | ollama | openai-compatible'
+    description: 'LLM provider: anthropic | claude-code | openai | gemini | vertex | bedrock | groq | together | ollama | openai-compatible'
     required: false
     default: 'anthropic'
   model:
@@ -58,6 +58,13 @@ inputs:
     description: 'Extra directory to load committed skills from (default .forge/skills).'
     required: false
 
+  routine:
+    description: >-
+      Name of a routine in .github/agent.yml to run when this workflow is started
+      by `schedule` or `workflow_dispatch`. Without it, a schedule runs the
+      routines whose cron matches, or the `skill`/`prompt` given here.
+    required: false
+
   max-turns:
     description: 'Maximum agent iterations for this run (default 25).'
     required: false
@@ -67,6 +74,31 @@ inputs:
   trigger-phrase:
     description: 'Mention handle that addresses the agent (default "@shipit-forge").'
     required: false
+  label-trigger:
+    description: 'Label on an issue that starts a fix (default "agent-fix").'
+    required: false
+  assignee-trigger:
+    description: 'Account whose assignment to an issue starts a fix. Needs `issues: types: [assigned]`.'
+    required: false
+  base-branch:
+    description: 'Branch that fixes start from and are opened against. Default: the default branch.'
+    required: false
+  branch-prefix:
+    description: >-
+      How the branches Forge makes begin (default "forge/"). It has to end in
+      "/" or "-", because Forge pushes CI fixes to branches that begin this way.
+    required: false
+  allowed-bots:
+    description: >-
+      Comma-separated bots whose comments may start a run, by exact name, e.g.
+      "dependabot,renovate". Without it only people with write access can.
+    required: false
+  include-comments-by-actor:
+    description: 'Comma-separated accounts whose comments the model reads. Empty means every person.'
+    required: false
+  exclude-comments-by-actor:
+    description: 'Comma-separated accounts whose comments the model does not read. Wins over the list above.'
+    required: false
   max-nits:
     description: 'Cap on low-severity inline review comments; -1 disables (default 5).'
     required: false
@@ -74,7 +106,10 @@ inputs:
     description: 'Set to "0" to disable prompt caching. On by default — caching cuts input cost substantially.'
     required: false
   thinking-budget:
-    description: 'Extended-thinking token budget. 0 (default) disables it.'
+    description: 'Extended-thinking token budget. 0 (default) disables it. Claude 4.6 and later choose their own amount; any value above 0 turns it on.'
+    required: false
+  effort:
+    description: 'How hard Claude 4.6 and later work: low | medium | high | xhigh | max. Empty leaves it to the model.'
     required: false
   # --- Security scanning: deterministic, no model call, no token cost --------
   secret-scan:
@@ -110,6 +145,34 @@ inputs:
       and verifies what they find; it costs roughly three to four times a
       standard review.
     required: false
+  verify-provider:
+    description: >-
+      Another provider to verify findings with, so the model that found them is
+      not the one that checks them: openai, gemini, bedrock and so on. Its key
+      goes in the step's `env`. Empty uses the same model for both.
+    required: false
+  verify-model:
+    description: The model `verify-provider` uses. Empty uses that provider's default.
+    required: false
+  prove-findings:
+    description: >-
+      "true" to try to reproduce critical and high findings: an agent writes a
+      small test, and Forge runs it with the change and without it. It runs the
+      pull request's code, and costs up to three extra agent runs. Off by
+      default. For a fork it needs a runner that can isolate commands.
+    required: false
+  signed-commits:
+    description: >-
+      "true" to push commits through GitHub's API, which signs them as the App
+      or as github-actions. Needed where a rule requires signed commits.
+    required: false
+  mcp-servers:
+    description: >-
+      MCP servers whose tools Forge may use when it fixes, answers or runs a
+      routine, as YAML: a name, its `url`, `headers` and the list of `tools`.
+      Write credentials as ${NAME} and set NAME in the step's `env`. Reviews
+      never get them.
+    required: false
   dep-scan:
     description: >-
       Check lockfiles a pull request changes for known vulnerabilities and
@@ -134,6 +197,16 @@ inputs:
   anthropic-api-key:
     description: 'Anthropic API key.'
     required: false
+  claude-code-oauth-token:
+    description: >-
+      Your own Claude subscription, in place of an API key: a token made with
+      `claude setup-token`. It belongs to one person, so it is for your own
+      repositories; where a team starts the runs, use an API key. Needs
+      `claude-code-version`.
+    required: false
+  claude-code-version:
+    description: 'Exact Claude Code release to install and run with that token, e.g. "2.1.354".'
+    required: false
   openai-api-key:
     description: 'OpenAI API key.'
     required: false
@@ -149,6 +222,18 @@ inputs:
   private-key:
     description: 'GitHub App private key (PEM). Optional; enables acting as the App.'
     required: false
+
+outputs:
+  result:
+    description: 'ok, failed, skipped, or nothing when the event asked for no work.'
+  findings:
+    description: 'How many findings there were.'
+  blocking:
+    description: 'How many of them are critical or high and come from this change.'
+  pull-request-url:
+    description: 'The pull request Forge opened, if it opened one.'
+  report:
+    description: 'What each part did, with its findings, as JSON.'
 
 runs:
   using: 'docker'

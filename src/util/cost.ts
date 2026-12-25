@@ -39,12 +39,27 @@ const PRICES: Array<{ match: RegExp; price: Price }> = [
   { match: /gpt-4\.1/i, price: { in: 2, out: 8 } },
   { match: /o3-mini|o1-mini|o4-mini/i, price: { in: 1.1, out: 4.4 } },
   { match: /\bo3\b/i, price: { in: 10, out: 40 } },
-  { match: /claude-opus/i, price: { in: 15, out: 75, cacheRead: 1.5, cacheWrite: 18.75 } },
+  { match: /claude-fable-5-2(?!\d)/i, price: { in: 8, out: 40, cacheRead: 0.2 } },
+  { match: /claude-fable/i, price: { in: 10, out: 50 } },
+  { match: /claude-opus-5-[56](?!\d)/i, price: { in: 4, out: 20, cacheRead: 0.2 } },
+  { match: /claude-opus-(5|4-[5-9](?!\d))/i, price: { in: 5, out: 25 } },
+  { match: /claude-opus/i, price: { in: 15, out: 75 } },
+  { match: /claude-sonnet-5-[56](?!\d)/i, price: { in: 2, out: 10, cacheRead: 0.1 } },
+  { match: /claude-sonnet-5/i, price: { in: 2, out: 10 } },
   { match: /claude.*sonnet|claude-3-5-sonnet/i, price: { in: 3, out: 15, cacheRead: 0.3, cacheWrite: 3.75 } },
+  // Prompts over 100k tokens cost five times this; a run's total does not say which were.
+  { match: /claude-haiku-5/i, price: { in: 0.1, out: 0.5 } },
+  { match: /claude-haiku-4/i, price: { in: 1, out: 5 } },
   { match: /claude.*haiku|claude-3-5-haiku/i, price: { in: 0.8, out: 4, cacheRead: 0.08, cacheWrite: 1 } },
   { match: /llama-3\.3-70b|llama-3\.1-70b/i, price: { in: 0.59, out: 0.79 } },
   { match: /ollama|llama3/i, price: { in: 0, out: 0 } },
 ];
+
+/** What a model costs per million tokens, or undefined for one that is not on the list. */
+export function priceOf(model: string): { in: number; out: number } | undefined {
+  const price = PRICES.find((p) => p.match.test(model))?.price;
+  return price && { in: price.in, out: price.out };
+}
 
 const FALLBACK: Price = { in: 3, out: 15 };
 

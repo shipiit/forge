@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import { IncomingMessage, type ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
-import { migrate } from '../../src/usage/sqlite.js';
+import { migrate } from '../../src/usage/migrate.js';
 import { createUser } from '../../src/usage/auth.js';
 import { serveUsage } from '../../src/usage/api.js';
 

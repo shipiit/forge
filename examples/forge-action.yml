@@ -11,9 +11,24 @@ on:
   issue_comment:
     types: [created]
   pull_request:
-    types: [opened, synchronize, review_requested]
+    types: [opened, synchronize, ready_for_review, review_requested]
   pull_request_review_comment:
     types: [created]
+  # For `/steward`, which looks after a pull request until it is merged. The first
+  # answers reviews, the second notices new conflicts with the base branch.
+  # pull_request_review:
+  #   types: [submitted]
+  # push:
+  #   branches: [main]
+  # To start a routine from another system, through GitHub's API.
+  # repository_dispatch:
+  #   types: [forge-routine]
+  # To let Forge fix failing CI on its own pull requests, name your CI workflow
+  # here. Those pull requests only start CI when your App opens them (the app-id and
+  # private-key inputs): GitHub starts no workflow for what GITHUB_TOKEN does.
+  # workflow_run:
+  #   workflows: [CI]
+  #   types: [completed]
 
 permissions:
   contents: write        # push fix branches
@@ -31,7 +46,7 @@ jobs:
     steps:
       - uses: shipiit/forge@v2
         with:
-          provider: vertex            # vertex | bedrock | openai | anthropic
+          provider: vertex            # anthropic | claude-code | openai | gemini | vertex | bedrock
           # vertex-credentials-json: ${{ secrets.VERTEX_SA_JSON }}
 
           # Security scanning. Both on by default, no model call, no cost —

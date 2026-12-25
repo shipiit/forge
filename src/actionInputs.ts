@@ -1,5 +1,6 @@
 import { parseToolList } from './agent/tools/registry.js';
 import type { Skill } from './agent/skills.js';
+import { mergeConfig, type ForgeConfig } from './config.js';
 
 /**
  * GitHub Actions inputs → runtime settings.
@@ -30,6 +31,12 @@ export interface ActionInputs {
   inlineSkill?: Skill;
   /** Extra directory to load committed skills from. */
   skillsPath?: string;
+  /** The routine from agent.yml that a schedule or a manual run starts. */
+  routine?: string;
+  /** Release of Claude Code to install, for the `claude-code` provider. */
+  claudeCodeVersion?: string;
+  /** MCP servers this workflow defines, as YAML. */
+  mcpServers?: string;
 }
 
 /**
@@ -75,8 +82,10 @@ export function readActionInputs(env: NodeJS.ProcessEnv = process.env): ActionIn
   set('FORGE_MAX_OUTPUT_TOKENS', input('max-output-tokens', env));
   set('FORGE_PROMPT_CACHE', input('prompt-cache', env));
   set('FORGE_THINKING_BUDGET', input('thinking-budget', env));
+  set('FORGE_EFFORT', input('effort', env));
   set('FORGE_FALLBACK_PROVIDERS', input('fallback-providers', env));
   set('ANTHROPIC_API_KEY', input('anthropic-api-key', env));
+  set('CLAUDE_CODE_OAUTH_TOKEN', input('claude-code-oauth-token', env));
   set('OPENAI_API_KEY', input('openai-api-key', env));
   set('GEMINI_API_KEY', input('gemini-api-key', env));
 
@@ -111,7 +120,29 @@ export function readActionInputs(env: NodeJS.ProcessEnv = process.env): ActionIn
     skillName: skillName?.replace(/^\//, '').toLowerCase(),
     inlineSkill,
     skillsPath: input('skills-path', env),
+    routine: input('routine', env),
+    claudeCodeVersion: input('claude-code-version', env),
+    mcpServers: input('mcp-servers', env),
   };
+}
+
+/** Inputs that say the same thing as a key in agent.yml, and win over it. */
+const SAME_AS_AGENT_YML = {
+  'label-trigger': 'trigger_label',
+  'assignee-trigger': 'assignee_trigger',
+  'base-branch': 'base_branch',
+  'branch-prefix': 'branch_prefix',
+  'allowed-bots': 'allowed_bots',
+  'include-comments-by-actor': 'include_comments_by_actor',
+  'exclude-comments-by-actor': 'exclude_comments_by_actor',
+};
+
+export function workflowConfig(config: ForgeConfig, env: NodeJS.ProcessEnv = process.env): ForgeConfig {
+  const given = Object.entries(SAME_AS_AGENT_YML).flatMap(([name, key]) => {
+    const value = input(name, env);
+    return value === undefined ? [] : [[key, value]];
+  });
+  return mergeConfig(Object.fromEntries(given), config);
 }
 
 /**

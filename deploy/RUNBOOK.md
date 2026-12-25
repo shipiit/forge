@@ -43,6 +43,7 @@ FORGE_USAGE_DB=/data/usage.db      # MUST be on a persistent disk — see below
 
 # ── Cost controls ────────────────────────────────────────────────────────────
 FORGE_SPEND_CAP_RUN=0.50           # stops before the turn that would cross it
+FORGE_SPEND_CAP_MONTH=300          # the whole server, per calendar month; needs the dashboard's database
 FORGE_MAX_RUNS_PER_HOUR=10
 FORGE_PROMPT_CACHE=1               # on by default; this is what makes it cheap
 # FORGE_SHOW_COST=1                # publish spend under each comment (off by default)
@@ -187,6 +188,11 @@ tenth of the input rate. A review of a small pull request is cents.
 
 `FORGE_SPEND_CAP_RUN` is enforced **inside** the loop — it stops before the
 turn that would cross it, rather than reporting an overspend afterwards.
+
+`FORGE_SPEND_CAP_MONTH` covers the whole server and `spend_cap_per_month_usd` in
+`.github/agent.yml` one repository. Both read the usage database. Once the cap is
+reached Forge starts no run that calls a model, and answers anyone who asks for
+one with the reason. The security scan and the stop commands still work.
 
 The dashboard shows exactly where it went: per run, per model, per repository,
 per tool.

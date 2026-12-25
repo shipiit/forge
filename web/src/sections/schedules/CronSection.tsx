@@ -18,7 +18,7 @@ export function CronSection() {
       title="Cron expressions"
       lead="Standard five-field cron, in UTC. GitHub's scheduler is best-effort under load, so treat the time as approximate — a digest arriving a few minutes late never matters for this kind of work."
     >
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Code
           label="common schedules"
           lang="bash"

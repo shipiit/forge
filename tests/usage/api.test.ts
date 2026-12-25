@@ -109,23 +109,23 @@ describe('the access gate', () => {
     expect((await call('/', 'secret', {})).status).toBe(200);
   });
 
-  it('accepts the token as a header or, for the page link, a query parameter', async () => {
+  it('accepts the token as a header, and never from an address', async () => {
     await seed();
     expect((await call('/api/summary', 'secret', { authorization: 'Bearer secret' })).status).toBe(200);
-    expect((await call('/api/summary?token=secret', 'secret', {})).status).toBe(200);
+    expect((await call('/api/summary?token=secret', 'secret', {})).status).toBe(401);
   });
 
   it('does not accept a prefix of the token', async () => {
-    expect(authorized(req('/', {}), new URL('http://x/?token=sec'), 'secret')).toBe(false);
-    expect(authorized(req('/', {}), new URL('http://x/?token=secretlonger'), 'secret')).toBe(false);
+    expect(authorized(req('/', { authorization: 'Bearer sec' }), 'secret')).toBe(false);
+    expect(authorized(req('/', { authorization: 'Bearer secretlonger' }), 'secret')).toBe(false);
   });
 
   it('fails closed when no token is configured at all', async () => {
     // An empty token is a misconfiguration, not permission. Nothing in the
     // codebase can construct an unauthenticated server: the standalone one
     // generates a token, and the App refuses to mount without one.
-    expect(authorized(req('/', {}), new URL('http://x/'), '')).toBe(false);
-    expect(authorized(req('/', { authorization: 'Bearer anything' }), new URL('http://x/'), '')).toBe(false);
+    expect(authorized(req('/', {}), '')).toBe(false);
+    expect(authorized(req('/', { authorization: 'Bearer anything' }), '')).toBe(false);
   });
 });
 
@@ -204,7 +204,7 @@ describe('aggregates', () => {
   it('refuses to group by a column that is not a dimension', async () => {
     // The column name is interpolated, so the allowlist is what makes it safe.
     expect(() => breakdown(rec.database, 'usd); DROP TABLE runs;--', {}, T0)).toThrow();
-    expect((await call('/api/breakdown?by=nonsense')).status).toBe(500);
+    expect((await call('/api/breakdown?by=nonsense')).status).toBe(400);
   });
 
   it('groups by a dimension that is one', async () => {
@@ -292,7 +292,7 @@ describe('the detail lists', () => {
   it('pages the findings list with an offset', async () => {
     await seed();
     expect((await call('/api/findings/list?offset=1')).json()).toHaveLength(0);
-    expect((await call('/api/findings/list?offset=junk')).json()).toHaveLength(1);
+    expect((await call('/api/findings/list?offset=junk')).status).toBe(400);
   });
 
   it('filters findings by severity', async () => {
@@ -365,7 +365,9 @@ describe('publishing the standalone dashboard', () => {
     try {
       expect(server.generated).toBe(true);
       expect(server.token.length).toBeGreaterThan(20);
-      expect(server.url).toContain(`token=${server.token}`);
+      // Behind the `#`: a browser keeps that part to itself.
+      expect(server.url).toContain(`/#token=${server.token}`);
+      expect((await fetch('http://127.0.0.1:4399/something')).headers.get('x-frame-options')).toBe('DENY');
 
       const open = await fetch('http://127.0.0.1:4399/api/summary');
       expect(open.status).toBe(401);

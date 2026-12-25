@@ -102,3 +102,29 @@ describe('addUsage', () => {
     expect('cacheReadTokens' in out).toBe(false);
   });
 });
+
+describe('current Claude prices', () => {
+  const million = { inputTokens: 1_000_000, outputTokens: 1_000_000 };
+  it.each([
+    ['claude-opus-5-6', 24, 0.2],
+    ['claude-opus-5-5', 24, 0.2],
+    ['claude-opus-5', 30, 0.5],
+    ['claude-opus-4-8', 30, 0.5],
+    ['claude-opus-4-5-20251101', 30, 0.5],
+    ['claude-opus-4-1-20250805', 90, 1.5],
+    ['claude-opus-4-20250514', 90, 1.5],
+    ['claude-sonnet-5-6', 12, 0.1],
+    ['claude-sonnet-5', 12, 0.2],
+    ['claude-sonnet-4-6', 18, 0.3],
+    ['claude-fable-5-2', 48, 0.2],
+    ['claude-fable-5', 60, 1],
+    ['claude-haiku-5-5', 0.6, 0.01],
+    ['claude-haiku-4-5', 6, 0.1],
+    ['claude-3-5-haiku-20241022', 4.8, 0.08],
+  ])('%s', (model, inAndOut, cacheRead) => {
+    const c = estimateCost(million, model);
+    expect(c.usd).toBeCloseTo(inAndOut, 5);
+    expect(c.priced).toBe(true);
+    expect(estimateCost({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 1_000_000 }, model).usd).toBeCloseTo(cacheRead, 5);
+  });
+});

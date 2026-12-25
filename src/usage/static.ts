@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { ServerResponse } from 'node:http';
+import { PAGE_POLICY } from './http.js';
 
 /**
  * Serving the dashboard from the agent itself.
@@ -59,7 +60,12 @@ export function stampBase(html: string, prefix: string): string {
  * `/usage/../../etc/passwd` is a request anybody can make.
  */
 export async function resolveAsset(root: string, requestPath: string): Promise<string | undefined> {
-  const clean = decodeURIComponent(requestPath.split('?')[0] ?? '').replace(/^\/+/, '');
+  let clean: string;
+  try {
+    clean = decodeURIComponent(requestPath.split('?')[0] ?? '').replace(/^\/+/, '');
+  } catch {
+    return undefined; // not a path anybody encoded, `%zz` for one
+  }
   const abs = path.resolve(root, clean);
   const rootAbs = path.resolve(root);
   if (abs !== rootAbs && !abs.startsWith(rootAbs + path.sep)) return undefined;
@@ -110,6 +116,7 @@ export async function serveUi(
     'content-type': TYPES[ext] ?? 'application/octet-stream',
     'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
     ...extraHeaders,
+    'content-security-policy': PAGE_POLICY,
   });
   res.end(body);
   return true;

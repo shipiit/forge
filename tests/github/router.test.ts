@@ -169,3 +169,27 @@ describe('/secrets', () => {
     expect('pullNumber' in comment('/secrets')).toBe(false);
   });
 });
+
+describe('ending reviews', () => {
+  const opts = { triggerLabel: 'agent-fix', mentionHandle: '@forge', autoFix: 'label' as const, autoReview: 'always' as const };
+  const repository = { owner: { login: 'o' }, name: 'r', default_branch: 'main' };
+  const say = (body: string, onPull = true) => routeEvent('issue_comment', { action: 'created', repository, issue: { number: 7, ...(onPull ? { pull_request: {} } : {}) }, comment: { body } }, opts);
+  const pushed = (labels: string[], action = 'synchronize') =>
+    routeEvent('pull_request', { action, repository, pull_request: { number: 7, labels: labels.map((name) => ({ name })), head: { ref: 'f' }, base: { ref: 'main' } } }, opts);
+
+  it.each(['/review stop', 'review stop', '@forge review stop', '/review STOP'])('%s ends them', (body) => {
+    expect(say(body)).toMatchObject({ kind: 'review-stop', pullNumber: 7 });
+  });
+  it('does not take a sentence for the command', () => {
+    expect(say('/review stopwatch code')).toMatchObject({ kind: 'review' });
+  });
+  it('means nothing on an issue', () => {
+    expect(say('/review stop', false).kind).toBe('none');
+  });
+  it('pushes start none after that, even where every push is reviewed', () => {
+    expect(pushed([]).kind).toBe('review');
+    expect(pushed(['forge:review-off']).kind).toBe('none');
+    expect(pushed(['forge:review-off', 'forge:review-always']).kind).toBe('none');
+    expect(pushed(['forge:review-off'], 'review_requested').kind).toBe('review');
+  });
+});

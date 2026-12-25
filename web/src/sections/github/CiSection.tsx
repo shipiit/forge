@@ -17,8 +17,8 @@ export function CiSection() {
       />
       <p className="mt-6 max-w-3xl text-sm leading-relaxed text-muted">
         The two-attempt bound is deliberate: an unbounded self-correcting loop is exactly how an agent quietly
-        spends a fortune overnight. It also only ever touches branches it opened itself, so it can never rewrite
-        someone else's work.
+        spends a fortune overnight. It only touches branches it opened itself. To have it look after
+        yours as well, comment <code className="text-white/70">/steward</code> on the pull request.
       </p>
     </Section>
   );

@@ -62,7 +62,7 @@ export function Examples() {
           <p className="mt-6 max-w-2xl text-muted">Every card links to the actual issue, PR, or review on GitHub — produced end-to-end by ShipIT Forge. Click through and verify.</p>
         </motion.div>
 
-        <div className="mt-14 grid gap-6 md:grid-cols-2">
+        <div className="mt-14 grid grid-cols-1 gap-6 md:grid-cols-2">
           {EXAMPLES.map((e, i) => (
             <motion.a key={e.title} href={e.href} {...ext} {...rise} transition={{ ...rise.transition, delay: (i % 2) * 0.08 }}
               className="group panel block p-6 transition hover:border-white/20">

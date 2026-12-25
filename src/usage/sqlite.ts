@@ -3,7 +3,8 @@ import { promises as fs, mkdirSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import path from 'node:path';
 import { redactSecrets } from '../util/resilience.js';
-import { MIGRATIONS, PRAGMAS, RETENTION_DAYS, SCHEMA_VERSION } from './schema.js';
+import { migrate } from './migrate.js';
+import { PRAGMAS, RETENTION_DAYS } from './schema.js';
 import {
   newId,
   type ArtifactKind,
@@ -228,6 +229,13 @@ export class SQLiteRecorder implements Recorder {
     );
   }
 
+  /** Throws when the database cannot answer: a cap that cannot be checked must not look like nothing was spent. */
+  spentSince(since: number, repo?: { owner: string; repo: string }): number {
+    const where = repo ? ' AND owner = ? AND repo = ?' : '';
+    const row = this.db.prepare(`SELECT COALESCE(SUM(usd), 0) AS usd FROM runs WHERE started_at >= ?${where}`).get(since, ...(repo ? [repo.owner, repo.repo] : []));
+    return Number(row?.usd ?? 0);
+  }
+
   /**
    * Delete what has aged out. Returns what it removed, so a caller can log it.
    * Runs, turns, and findings are kept — they are the trend data and they are
@@ -278,22 +286,4 @@ export class SQLiteRecorder implements Recorder {
   async close(): Promise<void> {
     this.safe(() => this.db.close());
   }
-}
-
-/**
- * Run whatever migrations this database has not seen.
- *
- * `user_version` is a SQLite-native integer with no table of its own, which
- * makes it the cheapest possible place to keep this.
- */
-export function migrate(db: DatabaseSync): number {
-  const row = db.prepare('PRAGMA user_version').get() as { user_version?: number } | undefined;
-  const at = Number(row?.user_version ?? 0);
-  for (let v = at; v < MIGRATIONS.length; v++) {
-    db.exec(MIGRATIONS[v]!);
-    // Not bindable in a PRAGMA, hence the interpolation — the value is a
-    // loop counter, never user input.
-    db.exec(`PRAGMA user_version = ${v + 1}`);
-  }
-  return SCHEMA_VERSION;
 }

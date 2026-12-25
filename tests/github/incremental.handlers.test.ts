@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { handlePrReview, type HandlerDeps } from '../../src/github/handlers.js';
-import { reviewedMarker } from '../../src/github/incremental.js';
+import { renderReviewed, reviewedMarker, reviewParts } from '../../src/github/incremental.js';
 import type { Workspace, WorkspacePort } from '../../src/github/workspace.js';
 import type { OctokitLike } from '../../src/github/pr.js';
 import { FakeLLMClient } from '../../src/providers/fake.js';
@@ -44,7 +44,7 @@ function setup(opts: { marker?: string; compare?: unknown | Error }) {
         async createComment() { return { data: { id: 9 } }; },
         async updateComment(p: { body: string }) { ack = p.body; return { data: {} }; },
         async listComments() {
-          return { data: opts.marker ? [{ id: 9, body: `<!-- forge-review -->\n\ndone\n\n${opts.marker}` }] : [] };
+          return { data: opts.marker ? [{ id: 9, user: { login: 'shipit-forge[bot]' }, body: `<!-- forge-review -->\n\ndone\n\n${opts.marker}` }] : [] };
         },
       },
       pulls: {
@@ -60,6 +60,7 @@ function setup(opts: { marker?: string; compare?: unknown | Error }) {
       }
       return { data: DIFF };
     },
+    async graphql() { return { viewer: { login: 'shipit-forge[bot]' } }; },
   } as unknown as OctokitLike;
   const reply: ChatResult = { text: '[]', toolCalls: [], usage: { inputTokens: 1, outputTokens: 1 }, stopReason: 'end' };
   const client = new FakeLLMClient([reply, reply]);
@@ -108,6 +109,26 @@ describe('a review after a push', () => {
     expect(seen).toContain('B_CHANGED');
     expect(t.ack()).not.toContain('Incremental');
     expect(t.ack()).toContain(reviewedMarker(HEAD));
+  });
+
+  const reviewed = (diff: string) => renderReviewed({ sha: OLD, parts: reviewParts(diff) });
+  const rebased = { status: 'diverged', files: [{ filename: 'src/a.ts' }, { filename: 'src/b.ts' }] };
+
+  it('spends nothing after a rebase that changed nothing', async () => {
+    const t = setup({ marker: reviewed(DIFF), compare: rebased });
+    await run(t.deps);
+    expect(t.counts().clones).toBe(0);
+    expect(t.client.requests).toHaveLength(0);
+    expect(t.ack()).toContain(reviewedMarker(HEAD));
+  });
+
+  it('reviews only what is different after a rebase, and remembers all of it', async () => {
+    const t = setup({ marker: reviewed(DIFF.replace('B_CHANGED', 'B_BEFORE')), compare: rebased });
+    await run(t.deps);
+    const seen = JSON.stringify(t.client.requests[0]!.messages);
+    expect(seen).toContain('B_CHANGED');
+    expect(seen).not.toContain('A_CHANGED');
+    expect(t.ack()).toContain(renderReviewed({ sha: HEAD, parts: reviewParts(DIFF) }));
   });
 
   it('never compares for a review that was not triggered by a push', async () => {

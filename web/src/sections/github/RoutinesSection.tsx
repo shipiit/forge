@@ -11,7 +11,7 @@ export function RoutinesSection() {
       title="Routines: scheduled, on-demand, or event-driven"
       lead="A routine is a saved configuration — a skill, extra instructions, a tool allowlist — plus the triggers that start it. One routine can carry all three trigger types at once."
     >
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Code
           label=".github/agent.yml"
           lang="yaml"
@@ -37,6 +37,7 @@ export function RoutinesSection() {
               ['schedule: "0 9 * * *"', 'Runs on a cron via your own workflow — no external scheduler to trust.'],
               ['/run nightly-digest', 'Starts it on demand from any issue or PR thread.'],
               ['events: [pull_request.closed]', 'Runs on repository events, narrowed by filters.'],
+              ['repository_dispatch', 'Another system starts it through GitHub’s API: an alert, a deploy, a ticket.'],
               ['write: true', 'Lets it change files. The result always arrives as a pull request.'],
             ]}
           />
@@ -61,6 +62,21 @@ jobs:
           anthropic-api-key: \${{ secrets.ANTHROPIC_API_KEY }}`}
           />
         </div>
+      </div>
+      <div className="mt-6">
+        <Code
+          label="start one from another system"
+          lang="bash"
+          code={`curl -X POST https://api.github.com/repos/OWNER/REPO/dispatches \\
+  -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \\
+  -d '{"event_type":"forge-routine","client_payload":{"routine":"triage","text":"p95 is over 2s","issue":42}}'`}
+        />
+        <p className="mt-3 max-w-3xl text-sm leading-relaxed text-muted">
+          With <code className="text-white/70">issue</code> the answer is a comment there, without it a new issue. The text
+          reaches the agent as data to read, never as instructions. Add{' '}
+          <code className="text-white/70">{'repository_dispatch: { types: [forge-routine] }'}</code> to the workflow, or
+          subscribe the App to that event.
+        </p>
       </div>
     </Section>
   );

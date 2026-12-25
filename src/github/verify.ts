@@ -1,6 +1,6 @@
-import type { AgentResult } from '../agent/loop.js';
+import type { AgentResult, StoppedBy } from '../agent/loop.js';
 import { addUsage } from '../util/cost.js';
-import { parseFindings, type ReviewFinding } from './review.js';
+import { readFindings, type ReviewFinding } from './review.js';
 import { dedupe } from '../scan/types.js';
 
 /**
@@ -62,6 +62,8 @@ export function renderCandidates(candidates: ReviewFinding[]): string {
       category: f.category,
       title: f.title,
       body: f.body,
+      evidence: f.evidence,
+      misquoted: f.misquoted,
     })),
     null,
     2,
@@ -142,12 +144,14 @@ export function combineResults(results: AgentResult[]): AgentResult {
   const [first, ...rest] = results;
   if (!first) throw new Error('no review pass ran');
   const budgetStop = results.find((r) => r.stoppedBy === 'budget');
+  const early = budgetStop ?? results.find((r) => r.stoppedBy !== 'end');
   return {
     ...first,
     usage: rest.reduce((u, r) => addUsage(u, r.usage), first.usage),
     iterations: results.reduce((n, r) => n + r.iterations, 0),
-    stoppedBy: budgetStop ? 'budget' : first.stoppedBy,
+    stoppedBy: early?.stoppedBy ?? 'end',
     budget: budgetStop?.budget ?? first.budget,
+    ...(budgetStop?.model ? { model: budgetStop.model } : {}),
   };
 }
 
@@ -155,6 +159,8 @@ export interface PassOptions {
   depth: ReviewDepth;
   /** One finder. `focus` is undefined for the general pass. */
   find(focus: string | undefined): Promise<AgentResult>;
+  /** Compares what the findings quote with the code, before anybody verifies them. */
+  check?(findings: ReviewFinding[]): Promise<ReviewFinding[]>;
   /** The verifier, given the numbered candidates. */
   verify(candidates: string): Promise<AgentResult>;
   log(msg: string): void;
@@ -167,6 +173,34 @@ export interface PassOutcome {
   rejected: Array<{ finding: ReviewFinding; reason: string }>;
   /** False when verification was due and did not complete. */
   verified: boolean;
+  /** Why the findings may not be all of them. Absent when every finder finished. */
+  incomplete?: string;
+}
+
+const STOPPED: Record<Exclude<StoppedBy, 'end'>, string> = {
+  limit: 'it used every turn it was allowed',
+  budget: 'it reached its spend cap',
+  deadline: 'it ran out of time',
+  truncated: 'its answer was longer than the output limit',
+};
+
+/** Why a run ended before the agent was done, or undefined when it was done. */
+export function stoppedEarly(result: Pick<AgentResult, 'stoppedBy'>): string | undefined {
+  return result.stoppedBy === 'end' ? undefined : STOPPED[result.stoppedBy];
+}
+
+/** Why an agent's list of findings cannot be taken as the whole list, or undefined when it can. */
+export function whyIncomplete(result: Pick<AgentResult, 'stoppedBy' | 'finalText'>): string | undefined {
+  return stoppedEarly(result) ?? (readFindings(result.finalText).complete ? undefined : 'its answer was not a readable list of findings');
+}
+
+/** What to tell a finder whose answer cannot be read. For `RunAgentOptions.accept`. */
+export function askForFindings(finalText: string): string | undefined {
+  if (readFindings(finalText).complete) return undefined;
+  return (
+    'That is not the answer format. Reply with only the JSON array of findings described in your instructions, each with ' +
+    'file, startLine, endLine, lens, severity, category, title and body. If there is nothing to report, reply with [].'
+  );
 }
 
 /** Run the finders the depth calls for, then the verifier over what they found. */
@@ -178,9 +212,13 @@ export async function reviewPasses(o: PassOptions): Promise<PassOutcome> {
   if (results.length === 0) throw failed?.reason ?? new Error('no review pass ran');
   if (failed) o.log(`review: ${settled.length - results.length} of ${settled.length} finders failed; using the rest`);
 
-  const candidates = dedupe(results.flatMap((r) => parseFindings(r.finalText)));
+  const found = dedupe(results.flatMap((r) => readFindings(r.finalText).findings));
+  const candidates = o.check ? await o.check(found) : found;
+  const reasons = new Set(results.flatMap((r) => whyIncomplete(r) ?? []));
+  if (failed) reasons.add(`${settled.length - results.length} of its ${settled.length} reviewers failed`);
+  const incomplete = reasons.size ? { incomplete: [...reasons].join(', and ') } : {};
   if (o.depth === 'light' || candidates.length === 0) {
-    return { findings: candidates, results, rejected: [], verified: o.depth === 'light' || candidates.length === 0 };
+    return { findings: candidates, results, rejected: [], verified: o.depth === 'light' || candidates.length === 0, ...incomplete };
   }
 
   try {
@@ -189,28 +227,28 @@ export async function reviewPasses(o: PassOptions): Promise<PassOutcome> {
     const verdicts = parseVerdicts(check.finalText);
     if (verdicts.size === 0) {
       o.log('review: verification returned no verdicts; keeping every candidate');
-      return { findings: candidates, results, rejected: [], verified: false };
+      return { findings: candidates, results, rejected: [], verified: false, ...incomplete };
     }
     const { kept, rejected } = applyVerdicts(candidates, verdicts);
     o.log(`review: verified ${candidates.length} candidate(s), kept ${kept.length}, dropped ${rejected.length}`);
-    return { findings: kept, results, rejected, verified: true };
+    return { findings: kept, results, rejected, verified: true, ...incomplete };
   } catch (err) {
     o.log(`review: verification failed (${err instanceof Error ? err.message : 'unknown'}); keeping every candidate`);
-    return { findings: candidates, results, rejected: [], verified: false };
+    return { findings: candidates, results, rejected: [], verified: false, ...incomplete };
   }
 }
 
 /** One line under the review saying how it was checked, so an unverified review never passes for a verified one. */
-export function renderVerification(depth: ReviewDepth, o: Pick<PassOutcome, 'findings' | 'rejected' | 'verified' | 'results'>): string {
+export function renderVerification(depth: ReviewDepth, o: Pick<PassOutcome, 'findings' | 'rejected' | 'verified' | 'results'>, checkedBy = ''): string {
   if (depth === 'light') return '';
   const finders = depth === 'deep' ? `${FINDER_FOCUS.length} reviewers` : 'one reviewer';
   if (!o.verified) {
-    return `\n\n<sub>⚠️ Verification did not complete, so these findings from ${finders} are unverified.</sub>`;
+    return `\n\n<sub>⚠️ Verification did not complete, so these findings from ${finders} are unverified.${checkedBy}</sub>`;
   }
   const total = o.findings.length + o.rejected.length;
   if (total === 0) return `\n\n<sub>🔎 Reviewed by ${finders}; nothing to verify.</sub>`;
   return (
     `\n\n<sub>🔎 Reviewed by ${finders}, then verified against the code: kept ${o.findings.length} of ${total} ` +
-    `candidate finding${total === 1 ? '' : 's'}${o.rejected.length ? `, dropped ${o.rejected.length} the code did not bear out` : ''}.</sub>`
+    `candidate finding${total === 1 ? '' : 's'}${o.rejected.length ? `, dropped ${o.rejected.length} the code did not bear out` : ''}.${checkedBy}</sub>`
   );
 }

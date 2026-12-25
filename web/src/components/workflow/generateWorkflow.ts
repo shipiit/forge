@@ -95,9 +95,9 @@ export const DEFAULT_CONFIG: WorkflowConfig = {
 const EVENT_TYPES: Record<string, string> = {
   issues: '{ types: [opened, labeled] }',
   issue_comment: '{ types: [created] }',
-  pull_request: '{ types: [opened, synchronize, closed] }',
+  pull_request: '{ types: [opened, synchronize, ready_for_review, closed] }',
   pull_request_review_comment: '{ types: [created] }',
-  check_suite: '{ types: [completed] }',
+  workflow_run: '{ workflows: [CI], types: [completed] }',
   release: '{ types: [published] }',
 };
 
@@ -168,6 +168,7 @@ export function generateWorkflow(c: WorkflowConfig): string {
   lines.push(`          provider: ${c.provider}`);
   if (c.model.trim()) lines.push(`          model: ${c.model.trim()}`);
   if (meta.secretInput) lines.push(`          ${meta.secretInput}: \${{ secrets.${c.secretName.trim()} }}`);
+  for (const line of meta.inputs ?? []) lines.push(`          ${line}`);
   if (c.useApp) lines.push('          github-token: ${{ steps.app-token.outputs.token }}');
 
   if (c.skill) lines.push(`          skill: ${c.skill}`);

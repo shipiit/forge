@@ -13,7 +13,7 @@ export function StepPlayer({ steps }: { steps: Step[] }) {
   }, [steps.length]);
 
   return (
-    <div className="grid gap-px overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.06] lg:grid-cols-[minmax(280px,360px)_1fr]">
+    <div className="grid grid-cols-1 gap-px overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.06] lg:grid-cols-[minmax(280px,360px)_1fr]">
       {/* steps */}
       <div className="bg-[rgb(11_11_14)] p-3">
         {steps.map((s, i) => (

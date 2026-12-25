@@ -1,7 +1,10 @@
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { simpleGit, type SimpleGit } from 'simple-git';
+import type { SimpleGit } from 'simple-git';
+import { disposeSandboxHome } from '../agent/sandbox.js';
+import { holdsCredential, redactSecrets } from '../util/resilience.js';
+import { gitEnv, safeGit, sealGitDir } from './gitSafe.js';
 import { cloneUrl } from './host.js';
 
 export interface RepoRef {
@@ -21,42 +24,42 @@ export interface RepoRef {
 export interface Workspace {
   dir: string;
   git: SimpleGit;
+  /** Git with the clone token, for commands that talk to the remote. Defaults to `git`. */
+  remote?: SimpleGit;
+  /** The environment `remote` runs with, for a scanner that has to fetch. */
+  remoteEnv?: Record<string, string>;
+  /** Undo anything a command did to git's own files. Called before Forge commits or pushes. */
+  reseal?(): Promise<void>;
   cleanup(): Promise<void>;
-}
-
-/**
- * Build an authenticated clone URL using a GitHub App installation token.
- * The host comes from the resolved GitHub host, so this works unchanged against
- * a self-hosted GitHub Enterprise Server instance.
- */
-export function authCloneUrl(owner: string, repo: string, token: string): string {
-  return cloneUrl(owner, repo, token);
 }
 
 /**
  * Clone a repository (shallow) into a fresh temp directory and check out `ref`.
  * Returns the workspace plus a cleanup function that removes the temp dir.
+ *
+ * The token is given to each git command that talks to GitHub and stored
+ * nowhere, so nothing that can read the checkout can read it.
  */
-export async function cloneRepo(repoRef: RepoRef, token: string): Promise<Workspace> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), `forge-ws-${repoRef.repo}-`));
-  const git = simpleGit();
-  await git.clone(authCloneUrl(repoRef.owner, repoRef.repo, token), dir, [
-    '--depth',
-    '50',
-    '--branch',
-    repoRef.ref,
-  ]);
-  const repoGit = simpleGit(dir);
-  if (repoRef.pull !== undefined) await checkoutPull(repoGit, repoRef.pull);
-  await repoGit.addConfig('user.name', process.env.FORGE_DISPLAY_NAME || 'ShipIT Forge');
-  await repoGit.addConfig('user.email', process.env.FORGE_GIT_EMAIL || 'forge@users.noreply.github.com');
-  return {
-    dir,
-    git: repoGit,
-    async cleanup() {
-      await fs.rm(dir, { recursive: true, force: true });
-    },
+export async function cloneRepo(repoRef: RepoRef, token: string, opts: { url?: string } = {}): Promise<Workspace> {
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), `forge-ws-${repoRef.repo}-`)));
+  const cleanup = async () => {
+    await disposeSandboxHome(dir);
+    await fs.rm(dir, { recursive: true, force: true });
   };
+  const url = opts.url ?? cloneUrl(repoRef.owner, repoRef.repo);
+  const remoteEnv = gitEnv({ auth: { remote: url, token } });
+  try {
+    await safeGit(remoteEnv).clone(url, dir, ['--depth', '50', '--branch', repoRef.ref]);
+    const remote = safeGit(remoteEnv, dir);
+    if (repoRef.pull !== undefined) await checkoutPull(remote, repoRef.pull);
+    const git = safeGit(gitEnv(), dir);
+    await git.addConfig('user.name', process.env.FORGE_DISPLAY_NAME || 'ShipIT Forge');
+    await git.addConfig('user.email', process.env.FORGE_GIT_EMAIL || 'forge@users.noreply.github.com');
+    return { dir, git, remote, remoteEnv, reseal: await sealGitDir(dir), cleanup };
+  } catch (err) {
+    await cleanup();
+    throw err;
+  }
 }
 
 /** Check out a pull request's head as GitHub publishes it, fork or not. */
@@ -68,6 +71,7 @@ export async function checkoutPull(git: SimpleGit, pull: number): Promise<void> 
 
 /** Create and check out a new branch in the workspace. */
 export async function createBranch(ws: Workspace, branch: string): Promise<void> {
+  await ws.reseal?.();
   await ws.git.checkoutLocalBranch(branch);
 }
 
@@ -76,16 +80,20 @@ export async function createBranch(ws: Workspace, branch: string): Promise<void>
  * there was nothing to commit (so callers can avoid opening an empty PR).
  */
 export async function commitAll(ws: Workspace, message: string): Promise<boolean> {
+  await ws.reseal?.();
   await ws.git.add('-A');
   const status = await ws.git.status();
   if (status.files.length === 0) return false;
-  await ws.git.commit(message);
+  const staged = await ws.git.diff(['--cached', '--no-ext-diff', '--no-textconv']);
+  if (holdsCredential(staged)) throw new Error('refusing to commit: the change contains a credential Forge holds');
+  await ws.git.commit(redactSecrets(message));
   return true;
 }
 
-/** Push the given branch to origin (origin already carries the auth token). */
+/** Push the given branch to origin. */
 export async function pushBranch(ws: Workspace, branch: string): Promise<void> {
-  await ws.git.push(['-u', 'origin', branch]);
+  await ws.reseal?.();
+  await (ws.remote ?? ws.git).push(['-u', 'origin', branch]);
 }
 
 /**

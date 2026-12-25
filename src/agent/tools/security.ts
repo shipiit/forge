@@ -1,5 +1,5 @@
 import { promises as fs } from 'node:fs';
-import path from 'node:path';
+import { resolveInside } from './jail.js';
 
 /**
  * Deterministic per-edit security check.
@@ -153,7 +153,7 @@ export function scanContent(patterns: SecurityPattern[], filePath: string, conte
 export async function loadCustomPatterns(cwd: string): Promise<SecurityPattern[]> {
   for (const rel of ['.forge/security-patterns.json', '.github/forge/security-patterns.json']) {
     try {
-      const raw = await fs.readFile(path.join(cwd, rel), 'utf8');
+      const raw = await fs.readFile(await resolveInside(cwd, rel), 'utf8');
       const doc = JSON.parse(raw) as { patterns?: unknown };
       if (!Array.isArray(doc?.patterns)) continue;
       const out: SecurityPattern[] = [];

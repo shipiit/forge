@@ -3,22 +3,26 @@ import type { Msg, ToolSpec } from '../../src/providers/types.js';
 import {
   AnthropicAdapter,
   toAnthropicMessages,
+  toAnthropicTools,
   fromAnthropicResponse,
   mapAnthropicStop,
 } from '../../src/providers/anthropic.js';
 import {
   VertexAdapter,
   toGeminiContents,
+  toGeminiTools,
   fromGeminiResponse,
 } from '../../src/providers/vertex.js';
 import {
   OpenAIAdapter,
   toOpenAIMessages,
+  toOpenAITools,
   fromOpenAIResponse,
 } from '../../src/providers/openai.js';
 import {
   BedrockAdapter,
   toBedrockMessages,
+  toBedrockToolConfig,
   fromBedrockResponse,
 } from '../../src/providers/bedrock.js';
 
@@ -208,5 +212,23 @@ describe('Bedrock adapter', () => {
     const res = await adapter.chat({ system: 'S', messages: convo, tools, maxTokens: 10 });
     expect(res.text).toBe('bedrock-ok');
     expect(res.stopReason).toBe('end');
+  });
+});
+
+describe('a tool described by somebody else', () => {
+  const own = { name: 'own', description: 'd', parameters: { type: 'object' } };
+  const foreign = { name: 'theirs', description: 'd', parameters: { type: 'object', $schema: 'x' }, foreign: true };
+
+  it('goes to Gemini as full JSON Schema, which `parameters` would refuse', () => {
+    expect(toGeminiTools([own, foreign])).toEqual([
+      { functionDeclarations: [{ name: 'own', description: 'd', parameters: own.parameters }, { name: 'theirs', description: 'd', parametersJsonSchema: foreign.parameters }] },
+    ]);
+  });
+
+  it('looks like any other to the rest', () => {
+    for (const sent of [toAnthropicTools([foreign]), toOpenAITools([foreign]), toBedrockToolConfig([foreign])]) {
+      expect(JSON.stringify(sent)).toContain('$schema');
+      expect(JSON.stringify(sent)).not.toContain('foreign');
+    }
   });
 });

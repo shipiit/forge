@@ -42,8 +42,10 @@ export type GeminiPart =
 export function toGeminiContents(messages: Msg[]): Array<Record<string, unknown>> {
   const idToName = new Map<string, string>();
   return messages.map((m) => {
-    const parts = m.content.map((part) => {
+    const parts = m.content.flatMap((part): Array<Record<string, unknown>> | Record<string, unknown> => {
       switch (part.type) {
+        case 'verbatim':
+          return [];
         case 'text':
           return { text: part.text };
         case 'image':
@@ -71,7 +73,8 @@ export function toGeminiTools(tools: ToolSpec[]): Array<Record<string, unknown>>
       functionDeclarations: tools.map((t) => ({
         name: t.name,
         description: t.description,
-        parameters: t.parameters,
+        // `parameters` takes a subset of JSON Schema, and refuses the rest.
+        ...(t.foreign ? { parametersJsonSchema: t.parameters } : { parameters: t.parameters }),
       })),
     },
   ];

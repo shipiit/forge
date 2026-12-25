@@ -9,15 +9,29 @@ import {
   validate,
   type WorkflowConfig,
 } from '../../web/src/components/workflow/generateWorkflow.js';
+import { EVENTS } from '../../web/src/components/workflow/builder/options.js';
 import { PROVIDERS, providerMeta } from '../../web/src/components/workflow/providers.js';
 
 const cfg = (over: Partial<WorkflowConfig> = {}): WorkflowConfig => ({ ...DEFAULT_CONFIG, ...over });
+
+describe('events the workflow listens for', () => {
+  it('reviews a draft once it is marked ready', () => {
+    expect(generateWorkflow(cfg())).toMatch(/pull_request: \{ types: \[[^\]]*ready_for_review/);
+  });
+
+  // GitHub never starts a workflow for a check suite that Actions itself created.
+  it('hears about failed CI through workflow_run, which has to name the workflow', () => {
+    expect(EVENTS.map((e) => e.value)).not.toContain('check_suite');
+    expect(EVENTS.map((e) => e.value)).toContain('workflow_run');
+    expect(generateWorkflow(cfg({ events: ['workflow_run'] }))).toContain('workflow_run: { workflows: [CI], types: [completed] }');
+  });
+});
 
 describe('provider metadata', () => {
   it('covers every provider the agent supports', () => {
     const ids = PROVIDERS.map((p) => p.id);
     for (const expected of [
-      'anthropic', 'openai', 'gemini', 'vertex', 'bedrock',
+      'anthropic', 'claude-code', 'openai', 'gemini', 'vertex', 'bedrock',
       'groq', 'together', 'ollama', 'openai-compatible',
     ]) {
       expect(ids).toContain(expected);
@@ -28,7 +42,7 @@ describe('provider metadata', () => {
     expect(providerMeta('anthropic').defaultModel).toMatch(/claude/);
     expect(providerMeta('openai').defaultModel).toMatch(/gpt/);
     expect(providerMeta('vertex').defaultModel).toMatch(/gemini/);
-    expect(providerMeta('bedrock').defaultModel).toMatch(/anthropic\./);
+    expect(providerMeta('bedrock').defaultModel).toBe('openai.gpt-oss-120b-1:0');
     expect(providerMeta('ollama').defaultModel).toMatch(/llama/);
   });
 
@@ -38,6 +52,13 @@ describe('provider metadata', () => {
     // These read credentials from the environment / cloud chain instead.
     expect(providerMeta('bedrock').secretInput).toBe('');
     expect(providerMeta('ollama').secretInput).toBe('');
+  });
+
+  it('gives a Claude subscription its token and an exact release', () => {
+    const yaml = generateWorkflow(cfg({ provider: 'claude-code', secretName: 'CLAUDE_CODE_OAUTH_TOKEN' }));
+    expect(yaml).toContain('claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}');
+    expect(yaml).toMatch(/claude-code-version: '\d+\.\d+\.\d+'/);
+    expect(generateWorkflow(cfg())).not.toContain('claude-code-version');
   });
 
   it('falls back to the first provider for an unknown id', () => {

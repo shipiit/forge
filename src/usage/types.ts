@@ -27,6 +27,7 @@ export type Flow =
   | 'ci'
   | 'history'
   | 'routine'
+  | 'steward'
   | 'release';
 
 export interface RunMeta {
@@ -123,6 +124,8 @@ export interface Recorder {
   recordOutput(runId: string, output: OutputRecord): Promise<void>;
   putArtifact(runId: string, kind: ArtifactKind, body: string): Promise<void>;
   endRun(runId: string, outcome: RunOutcome): Promise<void>;
+  /** USD spent by runs that started since `since`, in one repository or in all. Absent when nothing is stored. */
+  spentSince?(since: number, repo?: { owner: string; repo: string }): number;
   close?(): Promise<void>;
 }
 

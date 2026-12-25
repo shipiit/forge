@@ -1,7 +1,7 @@
-import { Check } from 'lucide-react';
 import { Code } from './Code';
 import { Tabs } from './Tabs';
 import { Walkthrough } from './GuideBits';
+import { PermissionTable } from './PermissionTable';
 
 /**
  * Installing Forge as a GitHub App.
@@ -11,39 +11,6 @@ import { Walkthrough } from './GuideBits';
  * granting and exactly what it turns on — and can grant less if they want less.
  */
 
-const PERMISSIONS: { scope: string; access: string; unlocks: string[] }[] = [
-  {
-    scope: 'Contents',
-    access: 'Read & write',
-    unlocks: ['Clone the repository', 'Push fix branches', 'Open the change-history PR'],
-  },
-  {
-    scope: 'Pull requests',
-    access: 'Read & write',
-    unlocks: ['Read the diff under review', 'Post inline review comments', 'Open pull requests'],
-  },
-  {
-    scope: 'Issues',
-    access: 'Read & write',
-    unlocks: ['Read issues and threads', 'Post and update its own comments', 'Apply the review-always label'],
-  },
-  {
-    scope: 'Checks',
-    access: 'Read & write',
-    unlocks: ['Post the review check run', 'Write the severity table and annotations'],
-  },
-  {
-    scope: 'Actions',
-    access: 'Read',
-    unlocks: ['Read failing CI logs so it can auto-fix a red build'],
-  },
-  {
-    scope: 'Metadata',
-    access: 'Read',
-    unlocks: ['Mandatory for every GitHub App'],
-  },
-];
-
 const EVENTS = [
   ['issues', 'opened, labeled — analysis and the fix flow'],
   ['issue_comment', 'created — /fix, /review, /audit, /run, and @mentions'],
@@ -52,37 +19,6 @@ const EVENTS = [
   ['check_suite / workflow_run', 'completed — CI auto-fix on its own branches'],
   ['release', 'published — release notes'],
 ];
-
-function PermissionTable() {
-  return (
-    <div className="overflow-hidden rounded-xl border border-white/[0.08]">
-      <div className="hidden grid-cols-[160px_130px_1fr] gap-4 border-b border-white/[0.08] bg-white/[0.02] px-5 py-3 text-[11px] uppercase tracking-[0.16em] text-muted sm:grid">
-        <span>Permission</span>
-        <span>Access</span>
-        <span>What it turns on</span>
-      </div>
-      {PERMISSIONS.map((p, i) => (
-        <div
-          key={p.scope}
-          className={`grid grid-cols-1 gap-2 px-5 py-4 transition-colors hover:bg-white/[0.02] sm:grid-cols-[160px_130px_1fr] sm:gap-4 ${
-            i ? 'border-t border-white/[0.08]' : ''
-          }`}
-        >
-          <span className="text-[14px] font-semibold">{p.scope}</span>
-          <span className="text-sm text-[rgb(var(--syn-keyword))]">{p.access}</span>
-          <ul className="space-y-1">
-            {p.unlocks.map((u) => (
-              <li key={u} className="flex gap-2 text-sm leading-relaxed text-muted">
-                <Check size={13} className="mt-1 shrink-0 text-[rgb(var(--syn-string))]" />
-                <span>{u}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
-    </div>
-  );
-}
 
 export function AppInstall() {
   return (
@@ -94,9 +30,9 @@ export function AppInstall() {
           label: '1 · Install',
           hint: 'Four steps, once per organization. After this every repository you selected is covered — there is no per-repo file to commit.',
           content: (
-            <div className="grid gap-6 lg:grid-cols-2">
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
               <Walkthrough steps={[
-                ['Register the App', 'GitHub → Settings → Developer settings → GitHub Apps → New. Or point it at the app.yml in the repo, which pre-fills every permission and event below.'],
+                ['Register the App', 'Run forge start --org your-org and open its page: it creates the App from app.yml. Then set Checks to Read and write in the App’s permissions, which the scan’s check and Re-run need. By hand: GitHub → Settings → Developer settings → GitHub Apps → New.'],
                 ['Grant the permissions', 'The six scopes in the next tab. Each one maps to specific capabilities — grant less and those capabilities simply stay off.'],
                 ['Install on the organization', 'Choose "All repositories" so new repos are covered automatically, or pick a subset to start.'],
                 ['Deploy the webhook server', 'Render, Cloud Run, or any Docker host with a public HTTPS URL. Set the App’s webhook URL to it and paste the same webhook secret.'],
@@ -135,9 +71,9 @@ ANTHROPIC_API_KEY=sk-ant-...`} />
           content: (
             <div>
               <PermissionTable />
-              <div className="mt-6 grid gap-px overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.06] md:grid-cols-3">
+              <div className="mt-6 grid grid-cols-1 gap-px overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.06] md:grid-cols-3">
                 {[
-                  ['Never merges', 'Forge has no merge permission and never approves a PR. The check run is always neutral, so it cannot block one either.'],
+                  ['Never merges', 'Forge never merges, and approves only if your repository writes a policy for it. The review check is always neutral, so it cannot block a merge either.'],
                   ['Its own branches only', 'CI auto-fix touches only forge/* branches. It can never rewrite someone else’s work.'],
                   ['Ephemeral clones', 'Each run clones into a temp directory that is deleted afterwards. Nothing persists between runs.'],
                 ].map(([t, d]) => (
@@ -156,7 +92,7 @@ ANTHROPIC_API_KEY=sk-ant-...`} />
           hint: 'The App is just a GitHub registration — it needs somewhere to send events. That somewhere is a small HTTP server you host, so your code and your keys never leave infrastructure you control.',
           content: (
             <div className="space-y-6">
-              <div className="grid gap-px overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.06] md:grid-cols-3">
+              <div className="grid grid-cols-1 gap-px overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.06] md:grid-cols-3">
                 {[
                   ['Render', 'Connect the repo, pick Docker, add the environment variables. Free tier is enough — the server idles at zero cost between events.', 'render.yaml is in the repo'],
                   ['Google Cloud Run', 'One command: ./deploy/cloudrun.sh. Scales to zero, so you pay only while an event is being handled.', 'deploy/cloudrun.sh'],
@@ -170,7 +106,7 @@ ANTHROPIC_API_KEY=sk-ant-...`} />
                 ))}
               </div>
 
-              <div className="grid gap-6 lg:grid-cols-2">
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
                 <div>
                   <h4 className="text-[15px] font-semibold">Step by step</h4>
                   <Walkthrough steps={[
@@ -206,7 +142,7 @@ FORGE_FALLBACK_PROVIDERS=bedrock,openai`} />
                 </div>
               </div>
 
-              <div className="grid gap-6 lg:grid-cols-2">
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
                 <div className="panel p-6">
                   <h4 className="text-[15px] font-semibold">Where the webhook points</h4>
                   <p className="mt-2 text-sm leading-relaxed text-muted">
@@ -278,7 +214,7 @@ npm run dev
           label: '5 · Verify',
           hint: 'Two minutes to confirm the whole path — webhook delivery, credentials, and a real run.',
           content: (
-            <div className="grid gap-6 lg:grid-cols-2">
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
               <Walkthrough steps={[
                 ['Check the credentials', 'Run forge doctor on the server. It prints which provider is active and what is missing — variable names only, never values.'],
                 ['Open a test issue', 'Forge posts an analysis comment within a minute or two. If nothing appears, check Recent Deliveries on the App’s Advanced tab.'],

@@ -2,40 +2,76 @@
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Octokit } from '@octokit/rest';
 import { createAppAuth } from '@octokit/auth-app';
-import { createLLMClient, createLLMClientOrStub } from './providers/index.js';
-import type { ProviderId } from './providers/types.js';
-import { defaultConfig } from './config.js';
-import { routeEvent, type RouteOpts } from './github/router.js';
+import { Octokit } from '@octokit/rest';
+import { actionInput, readActionInputs, workflowConfig } from './actionInputs.js';
+import { reportingRecorder, reportOutcome } from './actionReport.js';
+import { closeToOthers, describeSandbox, detectBackend, sandboxMode } from './agent/sandbox.js';
+import { defaultConfig, type ForgeConfig } from './config.js';
+import { execute, handlerDeps, scopedToken } from './github/execute.js';
 import { octokitOptions } from './github/host.js';
-import { actionInput, readActionInputs } from './actionInputs.js';
-import {
-  handleIssueFix,
-  handlePrReview,
-  handleMention,
-  handlePrFollowup,
-  handleAudit,
-  handleScan,
-  handleHistory,
-  handleRelease,
-  handleRoutine,
-  type HandlerDeps,
-} from './github/handlers.js';
-import { scannersFor } from './scan/index.js';
 import { mayTrigger } from './github/permissions.js';
-import { loadRepoConfig } from './github/repoConfig.js';
-import { findRoutine } from './routines.js';
+import { planWork } from './github/plan.js';
 import type { OctokitLike } from './github/pr.js';
+import { loadRepoConfig } from './github/repoConfig.js';
+import { installClaude } from './providers/claudeCode/install.js';
+import { chooseProvider, createLLMClientOrStub } from './providers/index.js';
+import { createRecorder } from './usage/index.js';
 import { redactSecrets } from './util/resilience.js';
-import { createRecorder, tracked, type Flow } from './usage/index.js';
-import { resolveHost } from './github/host.js';
+
+const log = (msg: string) => console.log(redactSecrets(msg));
+
+/** Mints a token for this repository: read-only, or able to push. */
+type Mint = (writes: boolean) => Promise<string>;
+
+/**
+ * Acts as the GitHub App whose credentials the workflow gave, with the App's own
+ * identity and permissions. Without them, or when they do not work, the
+ * workflow's token does everything.
+ */
+async function tokenSource(owner: string, repo: string, workflowToken: string): Promise<Mint> {
+  const appId = process.env.APP_ID || actionInput('app-id');
+  const privateKey = (process.env.PRIVATE_KEY || actionInput('private-key') || '').replace(/\\n/g, '\n');
+  if (!appId || !privateKey) return async () => workflowToken;
+  try {
+    const app = new Octokit({ authStrategy: createAppAuth, auth: { appId, privateKey }, ...octokitOptions() });
+    const { data } = await app.rest.apps.getRepoInstallation({ owner, repo });
+    const mint: Mint = (writes) => scopedToken((o) => app.auth({ ...o, installationId: data.id }), repo, writes, log);
+    await mint(true);
+    return mint;
+  } catch (err) {
+    log(`App auth unavailable (${err instanceof Error ? err.message : 'unknown'}); using the workflow token.`);
+    return async () => workflowToken;
+  }
+}
+
+/** Settings a workflow may change for its own runs; anything it leaves out stays the repository's. */
+function applyWorkflowSettings(config: ForgeConfig): void {
+  if (offSwitch(actionInput('secret-scan'))) config.secretScan = false;
+  if (offSwitch(actionInput('code-scan'))) config.codeScan = false;
+  if (offSwitch(actionInput('dep-scan'))) config.depScan = false;
+  if (offSwitch(actionInput('external-scanners'))) config.externalScanners = false;
+  const auditSkills = actionInput('audit-skills');
+  if (auditSkills) config.auditSkills = auditSkills;
+  const depth = actionInput('review-depth');
+  if (depth === 'light' || depth === 'standard' || depth === 'deep') config.reviewDepth = depth;
+  config.verifyProvider = actionInput('verify-provider')?.toLowerCase() ?? config.verifyProvider;
+  config.verifyModel = actionInput('verify-model') ?? config.verifyModel;
+  const prove = actionInput('prove-findings');
+  if (prove) config.proveFindings = !offSwitch(prove);
+  const signed = actionInput('signed-commits');
+  if (signed) config.signedCommits = !offSwitch(signed);
+  const blockOn = actionInput('scan-block-on');
+  if (blockOn && ['critical', 'high', 'medium', 'low', 'info', 'none'].includes(blockOn)) {
+    config.scanBlockOn = blockOn as typeof config.scanBlockOn;
+  }
+}
 
 /**
  * GitHub Action entry point. Each org adds a workflow that runs this with their
  * OWN provider key in repo secrets — no central server, per-org credentials and
- * compute. Reads the event from the Actions runtime, routes it, and runs the
- * matching handler using the workflow's GITHUB_TOKEN.
+ * compute. Reads the event from the Actions runtime, plans it the way the App
+ * does, and does the work.
  */
 async function main(): Promise<void> {
   const token = process.env.GITHUB_TOKEN || actionInput('github-token');
@@ -43,29 +79,9 @@ async function main(): Promise<void> {
   const eventPath = process.env.GITHUB_EVENT_PATH;
   if (!token) throw new Error('GITHUB_TOKEN is required (pass `github-token` input or env).');
   if (!eventName || !eventPath) throw new Error('Not running in a GitHub Actions event context.');
-
   const payload = JSON.parse(await fs.readFile(eventPath, 'utf8'));
-  const [repoOwner, repoName] = (process.env.GITHUB_REPOSITORY || '/').split('/');
-
-  // If a GitHub App's credentials are provided, act AS the app (its bot identity +
-  // permissions, like Claude's app). Otherwise fall back to the workflow token.
-  // Same input-name bug as the credentials: these read the all-underscore
-  // spelling the runner never sets, so `app-id:`/`private-key:` in a workflow
-  // did nothing and every comment came from github-actions[bot] instead of the
-  // App — configured, and silently ignored.
-  const appId = process.env.APP_ID || actionInput('app-id');
-  const privateKey = (process.env.PRIVATE_KEY || actionInput('private-key') || '').replace(/\\n/g, '\n');
-  let effectiveToken = token;
-  if (appId && privateKey && repoOwner && repoName) {
-    try {
-      const appOctokit = new Octokit({ authStrategy: createAppAuth, auth: { appId, privateKey } });
-      const inst = await appOctokit.rest.apps.getRepoInstallation({ owner: repoOwner, repo: repoName });
-      const auth = (await appOctokit.auth({ type: 'installation', installationId: inst.data.id })) as { token: string };
-      effectiveToken = auth.token;
-    } catch (err) {
-      console.log(`App auth unavailable (${(err as Error).message}); using the workflow token.`);
-    }
-  }
+  const [owner, repo] = (process.env.GITHUB_REPOSITORY || '/').split('/');
+  if (!owner || !repo) throw new Error('GITHUB_REPOSITORY is not set.');
 
   // If a Vertex service-account JSON is provided inline (secret), materialize it.
   const saJson = process.env.VERTEX_CREDENTIALS_JSON || actionInput('vertex-credentials-json');
@@ -75,189 +91,56 @@ async function main(): Promise<void> {
     process.env.GOOGLE_APPLICATION_CREDENTIALS = p;
   }
 
-  // Workflow inputs decide what this run does: prompt, tools, turns, budgets.
   const inputs = readActionInputs();
-  const provider = (process.env.LLM_PROVIDER || inputs.provider || 'anthropic') as ProviderId;
-  const log = (msg: string) => console.log(redactSecrets(msg));
-
+  const provider = chooseProvider(process.env.LLM_PROVIDER || inputs.provider);
+  const mint = await tokenSource(owner, repo, token);
   // baseUrl is set only on GitHub Enterprise Server; empty on github.com.
-  const octokit = new Octokit({ auth: effectiveToken, ...octokitOptions() }) as unknown as OctokitLike;
+  const octokit = new Octokit({ auth: await mint(true), ...octokitOptions() }) as unknown as OctokitLike;
 
-  // Per-repository config. The App gets this from Probot; the Action has to
-  // fetch it, or every setting in agent.yml would be silently ignored here.
-  const config = repoOwner && repoName ? await loadRepoConfig(octokit, repoOwner, repoName, log) : defaultConfig();
+  // The App gets this from Probot; the Action has to fetch it.
+  const config = workflowConfig(await loadRepoConfig(octokit, owner, repo, log).catch(() => defaultConfig()));
   if (inputs.model) config.model = inputs.model;
-  // The workflow can switch either scan off; anything else leaves the
-  // repository's own setting, which is on.
-  if (offSwitch(actionInput('secret-scan'))) config.secretScan = false;
-  if (offSwitch(actionInput('code-scan'))) config.codeScan = false;
-  if (offSwitch(actionInput('dep-scan'))) config.depScan = false;
-  if (offSwitch(actionInput('external-scanners'))) config.externalScanners = false;
-  const auditSkills = actionInput('audit-skills');
-  if (auditSkills) config.auditSkills = auditSkills;
-  const depth = actionInput('review-depth');
-  if (depth === 'light' || depth === 'standard' || depth === 'deep') config.reviewDepth = depth;
-  const blockOn = actionInput('scan-block-on');
-  if (blockOn && ['critical', 'high', 'medium', 'low', 'info', 'none'].includes(blockOn)) {
-    config.scanBlockOn = blockOn as typeof config.scanBlockOn;
-  }
-  if (inputs.maxNits !== undefined) config.maxNits = inputs.maxNits;
+  applyWorkflowSettings(config);
 
-  const routeOpts: RouteOpts = {
-    triggerLabel: config.triggerLabel,
-    mentionHandle: inputs.triggerPhrase ?? config.triggerPhrase,
-    autoFix: config.autoFix,
-    autoReview: config.autoReview,
-    reviewBehavior: config.reviewBehavior,
-    filters: config.filters,
-    historyEnabled: config.historyEnabled,
-  };
-
-  const route = routeEvent(eventName, payload, routeOpts);
-
-  // The scan runs on every pull request, whatever the review cadence is.
-  //
-  // It costs no model call, so there is no cadence to weigh it against, and a
-  // credential pushed to a branch is already readable by anyone who can clone
-  // the repository — waiting for review is waiting for the wrong thing. The
-  // App has behaved this way from the start; this is what makes the workflow
-  // surface give the same answer on the same pull request.
-  const prAction: string = payload?.action ?? '';
-  const prScan =
-    (config.secretScan || config.codeScan || config.depScan) &&
-    eventName === 'pull_request' &&
-    ['opened', 'synchronize', 'reopened', 'ready_for_review'].includes(prAction) &&
-    payload?.pull_request &&
-    repoOwner &&
-    repoName
-      ? {
-          owner: repoOwner,
-          repo: repoName,
-          issueNumber: payload.pull_request.number as number,
-          pullNumber: payload.pull_request.number as number,
-          ref: (payload.pull_request.head?.ref ?? '') as string,
-          baseSha: typeof payload.pull_request.base?.sha === 'string' ? payload.pull_request.base.sha : undefined,
-        }
-      : undefined;
-
-  if (route.kind === 'none' && !prScan) {
-    log(`ShipIT Forge: nothing to do (${route.reason}).`);
+  const { work, reason } = planWork(eventName, payload, config, {
+    surface: 'action',
+    today: new Date().toISOString().slice(0, 10),
+    inputs,
+    // A schedule runs on the default branch, and its payload may not name the repository.
+    repository: { owner, repo, defaultBranch: process.env.GITHUB_REF_NAME || 'main' },
+  });
+  if (work.length === 0) {
+    log(`ShipIT Forge: nothing to do (${reason}).`);
+    await reportOutcome([], { showCost: false });
     return;
   }
   // A comment or an issue can come from anyone who can see the repository.
-  if (!(await mayTrigger(octokit, eventName, payload, log))) return;
+  if (!(await mayTrigger(octokit, eventName, payload, log, config.allowedBots))) {
+    await reportOutcome([], { showCost: false });
+    return;
+  }
 
-  const deps: HandlerDeps = {
-    octokit,
-    client: createLLMClientOrStub({ provider, model: config.model }, log),
-    token: effectiveToken, // used to clone the repo over HTTPS
+  log(`ShipIT Forge: ${work.map((w) => w.name).join(', ')} for ${owner}/${repo} (provider: ${provider}).`);
+  const backend = await detectBackend();
+  log(`sandbox: ${describeSandbox(sandboxMode(), backend)}`);
+  if (backend === 'setuid') await closeToOthers([process.env.GITHUB_WORKSPACE, process.env.HOME]);
+  if (provider === 'claude-code' && inputs.claudeCodeVersion && !process.env.FORGE_CLAUDE_BIN) {
+    process.env.FORGE_CLAUDE_BIN = await installClaude(inputs.claudeCodeVersion);
+    log(`Claude Code ${inputs.claudeCodeVersion} installed for this run.`);
+  }
+  const actor: unknown = payload?.sender?.login;
+  const report = reportingRecorder(createRecorder());
+  await execute(work, {
+    recorder: report.recorder,
+    surface: 'action',
+    trigger: eventName,
+    ...(typeof actor === 'string' ? { actor } : {}),
+    ...(inputs.skillName ? { skill: inputs.skillName } : {}),
     log,
-    testCommand: config.testCommand,
-    sarifPath: config.sarifPath,
-    maxNits: config.maxNits,
-    extraPrompt: inputs.extraPrompt,
-    toolSelection: { allowed: inputs.allowedTools, disallowed: inputs.disallowedTools },
-    skillName: inputs.skillName,
-    inlineSkill: inputs.inlineSkill,
-    skillsPath: inputs.skillsPath,
-    historyPath: config.historyPath,
-    historyMode: config.historyMode,
-    spendCapPerRunUsd: config.spendCapPerRunUsd,
-    maxRunsPerHour: config.maxRunsPerHour,
-    showCost: config.showCost,
-    findingsToIssues: config.findingsToIssues,
-    findingsMinSeverity: config.findingsMinSeverity,
-    findingsMaxIssues: config.findingsMaxIssues,
-    selfReview: true,
-    scanners: scannersFor(config),
-    reviewDepth: config.reviewDepth,
-    externalScanners: config.externalScanners,
-    auditSkills: config.auditSkills,
-    scanBlockOn: config.scanBlockOn,
-  };
-
-  // A scan with no route is still work: say so, rather than naming a route
-  // that was declined.
-  const what = route.kind === 'none' ? 'scan' : route.kind;
-  const where = route.kind === 'none' ? `${repoOwner}/${repoName}` : `${route.owner}/${route.repo}`;
-  log(`ShipIT Forge: handling ${what} for ${where} (provider: ${provider}).`);
-
-  // Recorded the same way the App records, so a workflow-driven run and a
-  // webhook-driven one land in the same dashboard. Off unless FORGE_USAGE_DB
-  // points somewhere that outlives the container.
-  await tracked(
-    {
-      recorder: createRecorder(),
-      client: deps.client,
-      meta: {
-        host: resolveHost().host,
-        owner: route.kind === 'none' ? repoOwner : route.owner,
-        repo: route.kind === 'none' ? repoName : route.repo,
-        surface: 'action',
-        flow: (route.kind === 'none' ? 'audit' : route.kind) as Flow,
-        trigger: eventName,
-        ...(payload?.sender?.login ? { actor: payload.sender.login as string } : {}),
-        ...(inputs.skillName ? { skill: inputs.skillName } : {}),
-        ...('pullNumber' in route && route.pullNumber ? { prNumber: route.pullNumber as number } : {}),
-        ...('issueNumber' in route && route.issueNumber ? { issueNumber: route.issueNumber as number } : {}),
-      },
-    },
-    async (run) => {
-      deps.run = run;
-      // Deterministic first: it is free, and it is the half that can block a
-      // merge on its own.
-      if (prScan) await handleScan(deps, prScan);
-      if (route.kind !== 'none') await dispatchRoute();
-    },
-  );
+    depsFor: async (w) =>
+      handlerDeps({ octokit, client: createLLMClientOrStub({ provider, model: config.model }, log), token: await mint(w.writes), log }, config, inputs),
+  }).finally(() => reportOutcome(report.runs, { showCost: config.showCost }));
   log('ShipIT Forge: done.');
-
-  async function dispatchRoute(): Promise<void> {
-  switch (route.kind) {
-    case 'fix':
-      await handleIssueFix(deps, route);
-      break;
-    case 'review':
-      await handlePrReview(deps, route);
-      break;
-    case 'followup':
-      await handlePrFollowup(deps, route);
-      break;
-    case 'mention':
-      await handleMention(deps, route);
-      break;
-    case 'audit':
-      await handleAudit(deps, route);
-      break;
-    case 'scan':
-      await handleScan(deps, route);
-      break;
-    case 'history':
-      await handleHistory(deps, {
-        ...route,
-        // The event carries the date; never read a clock mid-run.
-        date: (payload?.pull_request?.merged_at ?? payload?.head_commit?.timestamp ?? '').slice(0, 10) ||
-          new Date().toISOString().slice(0, 10),
-      });
-      break;
-    case 'release':
-      await handleRelease(deps, route);
-      break;
-    case 'routine': {
-      const routine = findRoutine(config.routines, route.routine);
-      if (!routine) {
-        log(`No routine named "${route.routine}" in .github/agent.yml.`);
-        break;
-      }
-      if (!routine.manual) {
-        log(`Routine "${routine.name}" is not manually runnable.`);
-        break;
-      }
-      await handleRoutine(deps, { ...route, routine, extra: route.args });
-      break;
-    }
-  }
-  }
 }
 
 /** A workflow input that means "no". Anything else, including empty, is yes. */

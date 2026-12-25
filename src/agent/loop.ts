@@ -1,98 +1,37 @@
-import type { ContentPart, LLMClient, Msg, Usage } from '../providers/types.js';
-import { type Tool, type ToolContext, type SecurityScannerLike } from './tools/types.js';
+import type { ContentPart, Msg, Usage } from '../providers/types.js';
+import type { AgentResult, RunAgentOptions } from './loopTypes.js';
+import { runTools } from './runTools.js';
+import type { ToolContext } from './tools/types.js';
 import { indexTools } from './tools/registry.js';
 import { withRetry } from '../util/resilience.js';
 import { addUsage, estimateCost } from '../util/cost.js';
-import { NO_CAP, budgetState, wouldExceed, type BudgetState } from '../util/budget.js';
+import { NO_CAP, budgetState, wouldExceed } from '../util/budget.js';
 import { compactMessages } from './compaction.js';
+
+export type { AgentEvent, AgentLimits, AgentResult, RunAgentOptions, StoppedBy } from './loopTypes.js';
 
 /**
  * Default output-token budget for a single model turn, shared by every flow.
  * Override per-deployment with FORGE_MAX_OUTPUT_TOKENS (e.g. lower it for models
  * whose hard cap is smaller, like Claude 3.5 Sonnet on Bedrock at 8192).
  */
-export const DEFAULT_MAX_OUTPUT_TOKENS = Number(process.env.FORGE_MAX_OUTPUT_TOKENS || 16384);
-
-export interface AgentLimits {
-  maxIterations: number;
-  maxOutputTokens: number;
-  /**
-   * USD ceiling for this run. Omit or pass Infinity for no cap.
-   *
-   * maxIterations bounds turns, which is not the same as bounding cost — the
-   * same turn count is a very different bill on a large repository or an
-   * expensive model.
-   */
-  maxSpendUsd?: number;
-  /**
-   * Wall-clock ceiling for the whole run, in milliseconds.
-   *
-   * Turn count and spend both bound the run in the dimensions a healthy
-   * provider varies in. Neither bounds time: a stalling endpoint answers every
-   * turn eventually, cheaply and within the iteration count, and still costs
-   * twenty minutes. Measured — two turns at 491s and 711s inside a twelve-turn
-   * review that should have taken two minutes.
-   *
-   * Checked between turns, so it stops the run rather than interrupting one.
-   * Whatever has been found by then is reported: a partial review posted is
-   * worth more than a complete one nobody waited for.
-   */
-  maxWallClockMs?: number;
+export function maxOutputTokens(env: NodeJS.ProcessEnv = process.env): number {
+  const set = Number(env.FORGE_MAX_OUTPUT_TOKENS);
+  return Number.isInteger(set) && set > 0 ? set : 16_384;
 }
 
-export interface AgentResult {
-  finalText: string;
-  iterations: number;
-  /** `budget` means it stopped early because the spend cap was reached. */
-  stoppedBy: 'end' | 'limit' | 'budget' | 'deadline';
-  messages: Msg[];
-  usage: Usage;
-  /** Set when stoppedBy is 'budget'; what it had spent when it stopped. */
-  budget?: BudgetState;
-}
+/** Times an answer that hit the output limit is asked for again before giving up on it. */
+const MAX_REWRITES = 2;
 
-export interface RunAgentOptions {
-  client: LLMClient;
-  system: string;
-  /** Initial user content (task text, issue body, extracted images, diff, …). */
-  initialContent: ContentPart[];
-  tools: Tool[];
-  limits: AgentLimits;
-  cwd: string;
-  /** Optional per-run security scanner; every write is checked against it. */
-  security?: SecurityScannerLike;
-  /** Optional callback for progress logging (tool calls, iterations). */
-  onEvent?: (event: AgentEvent) => void;
-  /**
-   * Names of tools that count as having done the work.
-   *
-   * On a flow that is supposed to change something, a run that ends having
-   * called none of them has not finished — it has stopped. Set this and the
-   * loop nudges once before accepting that ending.
-   */
-  actionTools?: string[];
-}
+const LAST_TURN =
+  'This is your last turn: no more tools will run. Write your final answer now, in the format you were asked for, ' +
+  'from what you have established so far. Do not present anything you did not check as checked.';
 
-export type AgentEvent =
-  | { type: 'iteration'; n: number }
-  | { type: 'tool'; name: string; args: Record<string, unknown> }
-  | {
-      type: 'tool_done';
-      name: string;
-      turnIdx: number;
-      /** The call's arguments, for the record. Redacted before storage. */
-      args: Record<string, unknown>;
-      durationMs: number;
-      ok: boolean;
-      error?: string;
-      outputBytes: number;
-    }
-  | { type: 'turn'; idx: number; startedAt: number; latencyMs: number; usage: Usage; stopReason: string; reasoningChars?: number }
-  | { type: 'tool_error'; name: string; message: string }
-  | { type: 'assistant_text'; text: string }
-  | { type: 'compacted'; savedChars: number }
-  | { type: 'budget'; spentUsd: number; capUsd: number }
-  | { type: 'deadline'; elapsedMs: number; iterations: number };
+const CUT_OFF =
+  'Your answer was cut off at the output limit, so none of it can be used. Write the complete answer again and make it ' +
+  'shorter: keep every important point and drop detail.';
+
+const CALL_CUT_OFF = 'Your reply was cut off at the output limit, so the tool call in it was not run. Make it again in smaller pieces.';
 
 /**
  * Drive the model/tool loop until the model finishes or limits are hit.
@@ -102,7 +41,14 @@ export type AgentEvent =
  * tool_result turn are both recorded so providers can round-trip correctly.
  */
 export async function runAgent(opts: RunAgentOptions): Promise<AgentResult> {
-  const { client, system, initialContent, tools, limits, cwd, security, onEvent, actionTools } = opts;
+  const conversation = new AbortController();
+  const result = await drive(opts, conversation.signal).finally(() => conversation.abort());
+  // Read afterwards: a client that fell back to another provider answers with that one's name.
+  return { ...result, model: opts.client.model };
+}
+
+async function drive(opts: RunAgentOptions, signal: AbortSignal): Promise<AgentResult> {
+  const { client, system, initialContent, tools, limits, cwd, security, onEvent, actionTools, accept } = opts;
   const byName = indexTools(tools);
   const toolSpecs = tools.map((t) => t.spec);
   const ctx: ToolContext = { cwd, supportsVision: client.supportsVision, ...(security ? { security } : {}) };
@@ -113,6 +59,9 @@ export async function runAgent(opts: RunAgentOptions): Promise<AgentResult> {
   const capUsd = limits.maxSpendUsd ?? NO_CAP;
   let nudged = false; // ensure the model actually writes a final answer if it ends empty
   let actedNudged = false;
+  let complained = false;
+  let rewrites = 0;
+  let warned = false; // it was told to conclude, so its answer is what it had, not all there was
   const acted = new Set<string>();
 
   const startedAt = Date.now();
@@ -135,7 +84,7 @@ export async function runAgent(opts: RunAgentOptions): Promise<AgentResult> {
     }
 
     const turnStartedAt = Date.now();
-    const res = await withRetry(() => client.chat({ system, messages, tools: toolSpecs, maxTokens: limits.maxOutputTokens }));
+    const res = await withRetry(() => client.chat({ system, messages, tools: toolSpecs, maxTokens: limits.maxOutputTokens, signal }));
     onEvent?.({
       type: 'turn',
       idx: n,
@@ -159,15 +108,30 @@ export async function runAgent(opts: RunAgentOptions): Promise<AgentResult> {
     }
 
     // Record the assistant turn (text + any tool_use calls).
+    // A reply cut off part way is kept as text only: its thinking has no
+    // signature, and its last tool call may be missing its end.
+    const cutOff = res.stopReason === 'max_tokens';
     const assistantParts: ContentPart[] = [];
+    if (res.verbatim && !cutOff) assistantParts.push(res.verbatim);
     if (res.text) assistantParts.push({ type: 'text', text: res.text });
-    for (const call of res.toolCalls) {
+    for (const call of cutOff ? [] : res.toolCalls) {
       assistantParts.push({ type: 'tool_use', id: call.id, name: call.name, args: call.args });
     }
     if (assistantParts.length > 0) messages.push({ role: 'assistant', content: assistantParts });
     if (res.text) {
       finalText = res.text;
       onEvent?.({ type: 'assistant_text', text: res.text });
+    }
+
+    if (cutOff) {
+      if (res.toolCalls.length > 0) {
+        messages.push({ role: 'user', content: [{ type: 'text', text: CALL_CUT_OFF }] });
+        continue;
+      }
+      if (rewrites >= MAX_REWRITES) return { finalText, iterations: n, stoppedBy: 'truncated', messages, usage };
+      rewrites++;
+      messages.push({ role: 'user', content: [{ type: 'text', text: CUT_OFF }] });
+      continue;
     }
 
     if (res.toolCalls.length === 0 || res.stopReason === 'end') {
@@ -203,76 +167,22 @@ export async function runAgent(opts: RunAgentOptions): Promise<AgentResult> {
         });
         continue;
       }
-      return { finalText, iterations: n, stoppedBy: 'end', messages, usage };
-    }
-
-    // Execute each requested tool and feed results back as one user turn.
-    const resultParts: ContentPart[] = [];
-    for (const call of res.toolCalls) {
-      onEvent?.({ type: 'tool', name: call.name, args: call.args });
-      const tool = byName.get(call.name);
-      if (!tool) {
-        resultParts.push({ type: 'tool_result', toolCallId: call.id, content: `Unknown tool: ${call.name}`, isError: true });
+      const complaint = complained ? undefined : accept?.(finalText);
+      if (complaint && n < limits.maxIterations) {
+        complained = true;
+        messages.push({ role: 'user', content: [{ type: 'text', text: complaint }] });
         continue;
       }
-      const toolStartedAt = Date.now();
-      try {
-        const parts = await tool.run(call.args, ctx);
-        acted.add(call.name);
-        const normalized = normalizeToolResult(call.id, parts);
-        resultParts.push(...normalized);
-        onEvent?.({
-          type: 'tool_done',
-          name: call.name,
-          turnIdx: n,
-          args: call.args,
-          durationMs: Date.now() - toolStartedAt,
-          ok: true,
-          outputBytes: normalized.reduce((sum, p) => sum + ('content' in p ? p.content.length : 0), 0),
-        });
-      } catch (err) {
-        const message = (err as Error).message;
-        onEvent?.({ type: 'tool_error', name: call.name, message });
-        onEvent?.({
-          type: 'tool_done',
-          name: call.name,
-          turnIdx: n,
-          args: call.args,
-          durationMs: Date.now() - toolStartedAt,
-          ok: false,
-          error: message,
-          outputBytes: 0,
-        });
-        resultParts.push({ type: 'tool_result', toolCallId: call.id, content: `Error: ${message}`, isError: true });
-      }
+      return { finalText, iterations: n, stoppedBy: warned ? 'limit' : 'end', messages, usage };
     }
-    messages.push({ role: 'user', content: resultParts });
+
+    const results = await runTools({ calls: res.toolCalls, byName, ctx, turnIdx: n, onEvent, onSuccess: (name) => acted.add(name) });
+    if (n === limits.maxIterations - 1) {
+      warned = true;
+      results.push({ type: 'text', text: LAST_TURN });
+    }
+    messages.push({ role: 'user', content: results });
   }
 
   return { finalText, iterations: limits.maxIterations, stoppedBy: 'limit', messages, usage };
-}
-
-/**
- * Tools may return text/image parts or pre-built tool_result parts (with an empty
- * toolCallId). Stamp the correct call id and wrap loose text/image parts in a
- * tool_result so every part is correctly attributed.
- */
-function normalizeToolResult(callId: string, parts: ContentPart[]): ContentPart[] {
-  const textChunks: string[] = [];
-  const out: ContentPart[] = [];
-  for (const part of parts) {
-    if (part.type === 'tool_result') {
-      out.push({ ...part, toolCallId: callId });
-    } else if (part.type === 'image') {
-      out.push(part);
-    } else if (part.type === 'text') {
-      textChunks.push(part.text);
-    } else if (part.type === 'tool_use') {
-      textChunks.push(`(unexpected tool_use in tool output: ${part.name})`);
-    }
-  }
-  if (textChunks.length > 0) {
-    out.unshift({ type: 'tool_result', toolCallId: callId, content: textChunks.join('\n') });
-  }
-  return out;
 }

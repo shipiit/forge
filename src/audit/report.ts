@@ -1,5 +1,7 @@
-import { parseFindings, type ReviewFinding } from '../github/review.js';
-import { COVERAGE_ROWS, DYNAMIC_ONLY_ROWS } from './slices.js';
+import { closingBracket, readFindings } from '../github/readFindings.js';
+import type { ReviewFinding } from '../github/review.js';
+import type { AuditOutcome } from './run.js';
+import { COVERAGE_ROWS, DYNAMIC_ONLY_ROWS, type AuditSlice } from './slices.js';
 
 export type Verdict = 'PASS' | 'FAIL' | 'WARNING' | 'NOT TESTED';
 
@@ -14,7 +16,12 @@ export interface SliceReport {
   coverage: CoverageEntry[];
   checked: string[];
   notTested: string[];
+  /** False when the report was unreadable or cut off, so what is missing means nothing. */
+  complete: boolean;
 }
+
+/** Objects to try before giving up on a report; a real one has a handful of braces ahead of it. */
+const MAX_OPENINGS = 200;
 
 const VERDICTS: ReadonlySet<string> = new Set(['PASS', 'FAIL', 'WARNING', 'NOT TESTED']);
 
@@ -30,35 +37,53 @@ function strings(v: unknown, max = 40): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, max).map((s) => s.slice(0, 300)) : [];
 }
 
-/**
- * One slice's answer. Takes the object the prompt asks for; falls back to a
- * bare findings array, so a model that forgets the envelope still counts.
- */
-export function parseSliceReport(text: string): SliceReport {
-  const empty: SliceReport = { findings: [], coverage: [], checked: [], notTested: [] };
-  const start = text.indexOf('{');
-  const end = text.lastIndexOf('}');
-  if (start >= 0 && end > start) {
+/** The last object in `text` with a `findings` key that parses, skipping braces that are only prose. */
+function lastEnvelope(text: string): Record<string, unknown> | undefined {
+  let found: Record<string, unknown> | undefined;
+  const start = /\{\s*"/g;
+  for (let m = start.exec(text), tries = 0; m && tries < MAX_OPENINGS; m = start.exec(text), tries++) {
+    const end = closingBracket(text, m.index);
+    if (end < 0) continue;
     try {
-      const doc: unknown = JSON.parse(text.slice(start, end + 1));
+      const doc: unknown = JSON.parse(text.slice(m.index, end));
       if (isRecord(doc) && Array.isArray(doc.findings)) {
-        const coverage = (Array.isArray(doc.coverage) ? doc.coverage : []).flatMap((c): CoverageEntry[] =>
-          isRecord(c) && typeof c.row === 'number' && c.row in COVERAGE_ROWS && isVerdict(c.verdict)
-            ? [{ row: c.row, verdict: c.verdict, note: typeof c.note === 'string' ? c.note.slice(0, 300) : '' }]
-            : [],
-        );
-        return {
-          findings: parseFindings(JSON.stringify(doc.findings)),
-          coverage,
-          checked: strings(doc.checked),
-          notTested: strings(doc.notTested),
-        };
+        found = doc;
+        start.lastIndex = end;
       }
     } catch {
-      // Not the envelope; try the bare array below.
+      // Prose or a code sample that opens like an object.
     }
   }
-  return { ...empty, findings: parseFindings(text) };
+  return found;
+}
+
+/**
+ * One slice's answer. Takes the object the prompt asks for; falls back to a
+ * bare findings array, so a model that forgets the envelope still counts. A
+ * report cut off part way keeps the findings it got to, and is not complete.
+ */
+export function parseSliceReport(text: string): SliceReport {
+  const doc = lastEnvelope(text);
+  if (doc) {
+    const coverage = (Array.isArray(doc.coverage) ? doc.coverage : []).flatMap((c): CoverageEntry[] =>
+      isRecord(c) && typeof c.row === 'number' && c.row in COVERAGE_ROWS && isVerdict(c.verdict)
+        ? [{ row: c.row, verdict: c.verdict, note: typeof c.note === 'string' ? c.note.slice(0, 300) : '' }]
+        : [],
+    );
+    return { ...readFindings(JSON.stringify(doc.findings)), coverage, checked: strings(doc.checked), notTested: strings(doc.notTested) };
+  }
+  const rest = { coverage: [], checked: [], notTested: [] };
+  const key = /"findings"\s*:\s*(?=\[)/.exec(text);
+  if (!key) return { ...readFindings(text), ...rest };
+  const from = key.index + key[0].length;
+  const end = closingBracket(text, from);
+  return { findings: end < 0 ? [] : readFindings(text.slice(from, end)).findings, complete: false, ...rest };
+}
+
+/** What to tell a specialist whose report cannot be read. For `RunAgentOptions.accept`. */
+export function askForReport(finalText: string): string | undefined {
+  if (parseSliceReport(finalText).complete) return undefined;
+  return 'That is not the report format. Reply with only the JSON object described in your instructions, with "findings", "coverage", "checked" and "notTested".';
 }
 
 const RANK: Record<Verdict, number> = { FAIL: 3, WARNING: 2, PASS: 1, 'NOT TESTED': 0 };
@@ -71,7 +96,7 @@ const RANK: Record<Verdict, number> = { FAIL: 3, WARNING: 2, PASS: 1, 'NOT TESTE
  */
 export function mergeCoverage(
   entries: Array<CoverageEntry & { slice: string }>,
-  opts: { confirmedSlices: ReadonlySet<string>; ranRows: ReadonlySet<number> },
+  opts: { confirmedSlices: ReadonlySet<string>; ranRows: ReadonlySet<number>; unfinishedRows?: ReadonlySet<number> },
 ): CoverageEntry[] {
   const best = new Map<number, CoverageEntry>();
   for (const e of entries) {
@@ -87,7 +112,7 @@ export function mergeCoverage(
     .map((row) => {
       const got = best.get(row);
       if (got) return got;
-      const why = DYNAMIC_ONLY_ROWS[row] ?? (opts.ranRows.has(row) ? 'the slice returned no verdict' : 'no slice covered it in this run');
+      const why = DYNAMIC_ONLY_ROWS[row] ?? (opts.unfinishedRows?.has(row) ? 'the specialist did not finish' : opts.ranRows.has(row) ? 'the slice returned no verdict' : 'no slice covered it in this run');
       return { row, verdict: 'NOT TESTED' as const, note: why };
     });
 }
@@ -112,4 +137,20 @@ export function renderCoverage(coverage: CoverageEntry[], slices: string[]): str
     '',
     '</details>',
   ].join('\n');
+}
+
+/** What an audit did not do, said plainly: specialists that failed or stopped early, skipped ones, unverified findings. */
+export function renderAuditNotes(
+  o: Pick<AuditOutcome, 'verified' | 'rejected' | 'failed' | 'unfinished'>,
+  skipped: Array<{ slice: AuditSlice; why: string }>,
+): string {
+  const lines = [
+    o.verified
+      ? `🔎 Every finding was re-checked against the code; ${o.rejected.length} dropped.`
+      : '⚠️ Verification did not complete; these findings are unverified.',
+    ...o.failed.map((id) => `⚠️ The ${id} specialist failed; its areas are NOT TESTED.`),
+    ...o.unfinished.map((u) => `⚠️ The ${u.id} specialist did not finish: ${u.why}. What it would have passed is NOT TESTED.`),
+    ...skipped.map((s) => `➖ Skipped ${s.slice.title}: ${s.why}.`),
+  ];
+  return `<sub>${lines.join('<br>')}</sub>`;
 }

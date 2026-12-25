@@ -10,7 +10,7 @@ export function MentionsSection() {
       title="Ask it anything, anywhere"
       lead="Mention Forge in any issue, pull request, or inline review thread. On an issue it explains and diagnoses; on a pull request it can push a follow-up commit to that branch."
     >
-      <div className="grid gap-6 lg:grid-cols-[1fr_420px]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_420px]">
         <div>
           <Triggers
             rows={[

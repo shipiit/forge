@@ -39,7 +39,7 @@ export function AuditSection() {
         live target, no logins, read-only tools. Specialists with nothing to look at are skipped, so a backend with no
         frontend never pays for a frontend review. The run&rsquo;s spend cap covers all of them together.
       </p>
-      <div className="mt-5 grid gap-px overflow-hidden border border-white/[0.08] bg-white/[0.06] sm:grid-cols-2">
+      <div className="mt-5 grid grid-cols-1 gap-px overflow-hidden border border-white/[0.08] bg-white/[0.06] sm:grid-cols-2">
         {SPECIALISTS.map(([t, d]) => (
           <div key={t} className="bg-[rgb(11_11_14)] p-5">
             <div className="text-[14px] font-semibold">{t}</div>
@@ -55,7 +55,7 @@ export function AuditSection() {
         Their findings merge with Forge&rsquo;s own, so one secret reported by three tools is one comment. Pull-request
         reviews do not run them.
       </p>
-      <ul className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+      <ul className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {SCANNERS.map(([t, d]) => (
           <li key={t} className="border border-white/[0.08] px-4 py-3 text-sm">
             <code className="font-semibold text-[rgb(var(--syn-keyword))]">{t}</code>

@@ -1,6 +1,6 @@
 import type { AgentResult } from '../agent/loop.js';
 import type { ReviewFinding } from '../github/review.js';
-import { applyVerdicts, parseVerdicts, renderCandidates } from '../github/verify.js';
+import { applyVerdicts, parseVerdicts, renderCandidates, stoppedEarly } from '../github/verify.js';
 import { findingKey } from '../scan/types.js';
 import { mergeCoverage, parseSliceReport, type CoverageEntry } from './report.js';
 import type { AuditSlice } from './slices.js';
@@ -25,6 +25,8 @@ export interface AuditOutcome {
   /** Slices that returned, and those whose agent failed. */
   ran: string[];
   failed: string[];
+  /** Slices that returned without finishing, and why. They can fail a row but not pass one. */
+  unfinished: Array<{ id: string; why: string }>;
 }
 
 /** One run per slice, at most `n` at a time, in slice order. */
@@ -55,6 +57,7 @@ export async function runAudit(o: AuditOptions): Promise<AuditOutcome> {
   const results: AgentResult[] = [];
   const ran: string[] = [];
   const failed: string[] = [];
+  const unfinished: AuditOutcome['unfinished'] = [];
   const coverageIn: Array<CoverageEntry & { slice: string }> = [];
   const candidates: ReviewFinding[] = [];
   const slicesOf = new Map<string, Set<string>>();
@@ -69,7 +72,13 @@ export async function runAudit(o: AuditOptions): Promise<AuditOutcome> {
     results.push(s.value);
     ran.push(slice.id);
     const report = parseSliceReport(s.value.finalText);
-    coverageIn.push(...report.coverage.filter((c) => slice.rows.includes(c.row)).map((c) => ({ ...c, slice: slice.id })));
+    const why = stoppedEarly(s.value) ?? (report.complete ? undefined : 'its report could not be read');
+    if (why) {
+      unfinished.push({ id: slice.id, why });
+      o.log(`audit: ${slice.id} did not finish (${why})`);
+    }
+    const counted = report.coverage.filter((c) => slice.rows.includes(c.row) && !(why && c.verdict === 'PASS'));
+    coverageIn.push(...counted.map((c) => ({ ...c, slice: slice.id })));
     for (const f of report.findings) {
       const key = findingKey(f);
       if (!slicesOf.has(key)) candidates.push(f);
@@ -79,9 +88,10 @@ export async function runAudit(o: AuditOptions): Promise<AuditOutcome> {
   if (ran.length === 0) throw new Error('every audit specialist failed');
 
   const ranRows = new Set(o.slices.filter((s) => ran.includes(s.id)).flatMap((s) => s.rows));
+  const unfinishedRows = new Set(o.slices.filter((s) => unfinished.some((u) => u.id === s.id)).flatMap((s) => s.rows));
   const finish = (findings: ReviewFinding[], keptKeys: string[], rejected: AuditOutcome['rejected'], verified: boolean): AuditOutcome => {
     const confirmedSlices = new Set(keptKeys.flatMap((k) => [...(slicesOf.get(k) ?? [])]));
-    return { findings, coverage: mergeCoverage(coverageIn, { confirmedSlices, ranRows }), results, rejected, verified, ran, failed };
+    return { findings, coverage: mergeCoverage(coverageIn, { confirmedSlices, ranRows, unfinishedRows }), results, rejected, verified, ran, failed, unfinished };
   };
 
   if (candidates.length === 0) return finish([], [], [], true);

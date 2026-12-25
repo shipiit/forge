@@ -228,6 +228,7 @@ describe('handlePrReview (integration)', () => {
     const { octokit, calls } = fakeOctokit({ diff: '--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n+x\n' });
     const existing = [{ id: 77, user: { login: 'github-actions[bot]' }, body: 'anything <!-- forge-review -->' }];
     (octokit as any).rest.issues.listComments = async () => ({ data: existing });
+    (octokit as any).graphql = async () => ({ viewer: { login: 'github-actions[bot]' } });
 
     const deps: HandlerDeps = {
       octokit,
@@ -306,9 +307,10 @@ describe('handlePrReview (integration)', () => {
     const diff = ['--- a/config.py', '+++ b/config.py', '@@ -1,0 +1,1 @@', '+GITHUB_TOKEN = "ghp_..."'].join('\n');
     const { octokit, calls } = fakeOctokit({ diff });
 
+    const unreadable: ChatResult = { text: 'not json at all', toolCalls: [], usage, stopReason: 'end' };
     const deps: HandlerDeps = {
       octokit,
-      client: new FakeLLMClient([{ text: 'not json at all', toolCalls: [], usage, stopReason: 'end' }]),
+      client: new FakeLLMClient([unreadable, unreadable]),
       token: 't',
       log: () => {},
       workspace: ws.port,

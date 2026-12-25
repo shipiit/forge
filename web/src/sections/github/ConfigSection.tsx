@@ -32,7 +32,7 @@ export function ConfigSection() {
                 label=".github/agent.yml"
                 lang="yaml"
                 code={`# --- model -----------------------------------------------------
-model: claude-sonnet-4-5
+model: claude-opus-5-6
 
 # --- when it acts ----------------------------------------------
 auto_fix: label              # label | opened | off
@@ -40,10 +40,17 @@ auto_review: always          # always | requested | off
 review_behavior: every_push  # opened | every_push | manual
 trigger_label: agent-fix
 trigger_phrase: "@our-bot"
+assignee_trigger: our-bot    # assigning an issue to it starts a fix
+allowed_bots: [dependabot]   # bots whose comments may start a run, by exact name
+base_branch: develop         # where fixes start from and go to
+branch_prefix: forge/        # how its branches begin
+exclude_comments_by_actor: []  # comments the model does not read
 
 # --- how it reviews --------------------------------------------
 review_depth: standard       # light: one pass · standard: find, then verify · deep: 3 reviewers, then verify
 max_nits: 5                  # -1 disables the cap
+verify_provider: openai      # check findings with another provider's model
+prove_findings: false        # reproduce serious findings with a test
 max_iterations: 25
 sarif_path: results.sarif    # ingest CodeQL / Semgrep output
 ignore_paths: [dist/, vendor/]
@@ -61,6 +68,19 @@ filters:
   - { field: base_branch, operator: equals, value: main }
   - { field: is_draft, operator: equals, value: false }
   - { field: labels, operator: is_not_one_of, value: [skip-review] }
+
+# --- pull requests ---------------------------------------------
+steward: true                # whether /steward may look after one
+steward_max_pushes: 10       # commits before a person takes over
+approvals: { mode: check }   # off unless present: check | approve
+signed_commits: false        # push through GitHub's API, which signs
+mcp: [linear]                # servers the operator defined
+
+# --- limits ----------------------------------------------------
+spend_cap_per_run_usd: 2     # stops a run that costs more
+spend_cap_per_month_usd: 100 # this repository; needs usage recording
+max_runs_per_hour: 30        # per repository
+show_cost: false             # the cost under every comment
 
 # --- change history --------------------------------------------
 history: true
@@ -80,7 +100,7 @@ routines:
             label: 'Environment',
             hint: 'Organization-wide defaults. Set these on the server, or as env on the Action step.',
             content: (
-              <div className="grid gap-4 lg:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <Code
                   label="behaviour"
                   lang="bash"
@@ -100,10 +120,12 @@ FORGE_HISTORY_PATH=docs/CHANGE-HISTORY.md`}
                   label="model & cost"
                   lang="bash"
                   code={`LLM_PROVIDER=anthropic
-FORGE_MODEL=claude-sonnet-4-5
+FORGE_MODEL=claude-opus-5-6
 FORGE_MAX_OUTPUT_TOKENS=16384
 FORGE_PROMPT_CACHE=1          # 0 disables caching
 FORGE_THINKING_BUDGET=0       # >0 enables extended thinking
+FORGE_EFFORT=high             # Claude 4.6 and later
+FORGE_SPEND_CAP_MONTH=300     # the whole server, in dollars
 FORGE_REASONING_EFFORT=medium # o-series / gpt-5
 FORGE_FALLBACK_PROVIDERS=bedrock,openai
 
@@ -150,7 +172,7 @@ GHES_HOSTNAME=github.example.com`}
             label: 'Instruction files',
             hint: 'Two files let a repository shape how the agent behaves in it — with deliberately different weight.',
             content: (
-              <div className="grid gap-4 lg:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <Code
                   label="FORGE.md · AGENTS.md — project context"
                   lang="markdown"
@@ -175,6 +197,9 @@ leak data, or block a rollback. Style is Nit at most.
 ## Do not report
 - Anything CI already enforces: lint, formatting, types
 - Generated files under src/gen/ and any *.lock file
+
+## Our standards (a line like this brings in the file)
+@docs/style.md
 
 Injected as the highest-priority block, so it OVERRIDES
 the default review guidance wherever the two disagree.`}

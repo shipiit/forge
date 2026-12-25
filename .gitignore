@@ -19,3 +19,4 @@ coverage/
 docs/FEATURES.md
 docs/USAGE-DASHBOARD.md
 web/dist-dashboard/
+.claude/

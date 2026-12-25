@@ -92,12 +92,16 @@ as soon as *either* a token is set or one account exists — with neither it
 refuses to mount and says so in the log, because that host is public by
 definition.
 
-Sessions expire after 12 hours idle and can be revoked on their own.
+Sessions expire after 12 hours idle and after 7 days in any case. **Settings**
+lists yours, ends any of them, and shows the recent activity on your account.
+
+Serve it over https. The session cookie is then marked `Secure`, and the
+browser is told to use nothing else. Behind a proxy, pass `X-Forwarded-Proto`.
 
 > **Pointing a browser at somebody else's agent?** The dashboard page is also
-> published on our site, and that copy has to be told where your API is —
-> Connection → API base URL → `https://your-server/usage` — and your server has
-> to allow the origin with `FORGE_DASHBOARD_ORIGIN`. Self-hosting needs neither.
+> published on our site, and that copy asks for the address of your agent when
+> you sign in: `https://your-server/usage`. Your server has to allow the origin
+> with `FORGE_DASHBOARD_ORIGIN`. Self-hosting needs neither.
 
 ---
 
@@ -105,7 +109,7 @@ Sessions expire after 12 hours idle and can be revoked on their own.
 
 | | For | Expires | Revocable alone |
 |---|---|---|---|
-| **Account** | People | 12h idle | Yes |
+| **Account** | People | 12h idle, 7 days at most | Yes |
 | **`FORGE_DASHBOARD_TOKEN`** | Scripts, CI | Never | No |
 
 A password is stored only as an scrypt hash with its own salt, and a session
@@ -113,6 +117,10 @@ only as its SHA-256 — a copy of the database cannot be replayed as a login. A
 wrong password and an unknown account give the same answer in the same time,
 because telling them apart is how somebody enumerates accounts. Guessing is
 throttled per username, so one account under attack cannot lock out the rest.
+
+A script sends the token as `Authorization: Bearer <token>`. It is refused in a
+query string, because addresses end up in logs. The link `forge dashboard`
+prints carries it after the `#`, which a browser never sends.
 
 ---
 
@@ -125,6 +133,7 @@ trend data, so they are kept indefinitely; the bulky rows are not.
 |---|---|
 | Transcripts | 14 days |
 | Tool calls, diffs, findings, summaries | 90 days |
+| Audit trail (sign-ins, exports, opened transcripts) | 180 days |
 | Runs, turns, findings metadata | Forever |
 
 Roughly 20 KB of metadata per run — a thousand runs a month is about 20 MB a

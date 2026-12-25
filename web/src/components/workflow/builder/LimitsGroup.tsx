@@ -8,7 +8,7 @@ import type { GroupProps } from "./types";
 export function LimitsGroup({ c, set, invalid }: GroupProps) {
   return (
         <Group title="Limits & identity">
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Field label="Max turns" hint="Default 25." htmlFor="wb-turns">
               <TextInput
                 id="wb-turns"

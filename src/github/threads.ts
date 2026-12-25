@@ -1,4 +1,5 @@
 import { fingerprint } from './findingIssues.js';
+import type { Author } from './identity.js';
 import type { ReviewFinding } from './review.js';
 
 /**
@@ -35,8 +36,10 @@ export interface ExistingComment {
 export interface ThreadPlan {
   /** Findings with no live comment — post these. */
   toPost: ReviewFinding[];
-  /** Findings already commented and unresolved — do not repeat. */
+  /** Findings already commented, resolved or not — do not repeat. */
   alreadyPosted: ReviewFinding[];
+  /** The ones among them whose thread nobody resolved. They still count against the pull request. */
+  stillOpen: ReviewFinding[];
   /** Threads whose finding is gone — resolve these. */
   toResolve: string[];
 }
@@ -50,20 +53,26 @@ export interface ThreadPlan {
 export function planThreads(findings: ReviewFinding[], existing: ExistingComment[], scope?: ReadonlySet<string>): ThreadPlan {
   const live = new Map<string, ExistingComment>();
   for (const c of existing) {
-    const m = c.body?.match(/<!-- forge-f: ([0-9a-f]{12}) -->/);
-    if (m) live.set(m[1]!, c);
+    // The last marker: Forge appends its own after the model's text, which could quote one.
+    const print = [...(c.body ?? '').matchAll(/<!-- forge-f: ([0-9a-f]{12}) -->/g)].at(-1)?.[1];
+    if (print) live.set(print, c);
   }
 
   const current = new Set(findings.map(fingerprint));
   const toPost: ReviewFinding[] = [];
   const alreadyPosted: ReviewFinding[] = [];
+  const stillOpen: ReviewFinding[] = [];
 
   for (const f of findings) {
     // Already commented, resolved or not, is already said. An unresolved
     // thread is the same comment; a resolved one is somebody having dismissed
     // it, and re-posting reopens an argument they already settled.
-    if (live.has(fingerprint(f))) alreadyPosted.push(f);
-    else toPost.push(f);
+    const said = live.get(fingerprint(f));
+    if (!said) toPost.push(f);
+    else {
+      alreadyPosted.push(f);
+      if (!said.resolved) stillOpen.push(f);
+    }
   }
 
   const toResolve: string[] = [];
@@ -74,20 +83,21 @@ export function planThreads(findings: ReviewFinding[], existing: ExistingComment
     if (!current.has(fp) && !c.resolved && c.threadId && inScope) toResolve.push(c.threadId);
   }
 
-  return { toPost, alreadyPosted, toResolve };
+  return { toPost, alreadyPosted, stillOpen, toResolve };
 }
 
 /** GraphQL to read this PR's review threads, with each thread's first comment. */
 export const REVIEW_THREADS_QUERY = `
-query($owner: String!, $repo: String!, $number: Int!) {
+query($owner: String!, $repo: String!, $number: Int!, $after: String) {
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
-      reviewThreads(first: 100) {
+      reviewThreads(first: 100, after: $after) {
+        pageInfo { hasNextPage endCursor }
         nodes {
           id
           isResolved
           path
-          comments(first: 1) { nodes { body author { login } } }
+          comments(first: 1) { nodes { body author { login __typename } } }
         }
       }
     }
@@ -104,11 +114,12 @@ export interface ThreadsResponse {
   repository?: {
     pullRequest?: {
       reviewThreads?: {
+        pageInfo?: { hasNextPage?: boolean; endCursor?: string | null };
         nodes?: Array<{
           id: string;
           isResolved: boolean;
           path?: string | null;
-          comments?: { nodes?: Array<{ body?: string; author?: { login?: string } | null }> };
+          comments?: { nodes?: Array<{ body?: string; author?: { login?: string; __typename?: string } | null }> };
         }>;
       };
     };
@@ -116,7 +127,7 @@ export interface ThreadsResponse {
 }
 
 /** Flatten the GraphQL response into the shape `planThreads` expects. */
-export function parseThreads(res: ThreadsResponse, isOwnComment: (login?: string) => boolean): ExistingComment[] {
+export function parseThreads(res: ThreadsResponse, isOwnComment: (author: Author) => boolean): ExistingComment[] {
   const nodes = res.repository?.pullRequest?.reviewThreads?.nodes ?? [];
   const out: ExistingComment[] = [];
   for (const t of nodes) {
@@ -124,7 +135,7 @@ export function parseThreads(res: ThreadsResponse, isOwnComment: (login?: string
     if (!first?.body) continue;
     // Only ever consider our own comments — resolving someone else's thread
     // would be a genuinely rude thing for a bot to do.
-    if (!isOwnComment(first.author?.login ?? undefined)) continue;
+    if (!isOwnComment({ login: first.author?.login, typename: first.author?.__typename })) continue;
     out.push({ threadId: t.id, body: first.body, resolved: Boolean(t.isResolved), ...(t.path ? { path: t.path } : {}) });
   }
   return out;

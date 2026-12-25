@@ -4,10 +4,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
-import { migrate } from './sqlite.js';
+import { migrate } from './migrate.js';
 import { PRAGMAS } from './schema.js';
 import { serveUsage, type ApiOptions } from './api.js';
 import { userCount } from './auth.js';
+import { securityHeaders } from './http.js';
 import { SQLiteRecorder } from './sqlite.js';
 import { DEFAULT_DB } from './index.js';
 
@@ -52,6 +53,7 @@ export interface DashboardOptions {
   token?: string;
   /** Browser origin allowed to read the API (the site, when it is elsewhere). */
   origin?: string;
+  log?: (msg: string) => void;
 }
 
 /** A token for a run that did not configure one. Printed, never stored. */
@@ -90,12 +92,12 @@ export async function startDashboard(
   // The built dashboard ships beside the compiled server, so a self-hosted
   // deployment serves the page and its data from one origin.
   const uiDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const api: ApiOptions = { db, artifactDir, token, uiDir, ...(origin ? { origin } : {}) };
+  const api: ApiOptions = { db, artifactDir, token, uiDir, ...(origin ? { origin } : {}), ...(opts.log ? { log: opts.log } : {}) };
 
   const server = http.createServer((req, res) => {
     void serveUsage(api, req, res).then((handled) => {
       if (!handled) {
-        res.writeHead(404, { 'content-type': 'text/plain' });
+        res.writeHead(404, { 'content-type': 'text/plain', ...securityHeaders(req) });
         res.end('not found');
       }
     });
@@ -108,7 +110,8 @@ export async function startDashboard(
 
   const shown = host === '0.0.0.0' ? 'localhost' : host;
   return {
-    url: `http://${shown}:${port}/?token=${token}`,
+    // After the `#`, which a browser never sends: not to this server's log, nor to anybody else's.
+    url: `http://${shown}:${port}/#token=${token}`,
     token,
     generated: !configured,
     pruned,
@@ -162,7 +165,7 @@ export function mountDashboard(
     router.use((req, res, next) => {
       const origin = env.FORGE_DASHBOARD_ORIGIN?.trim();
       const uiDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-      void serveUsage({ db, artifactDir, token, uiDir, mountPath: '/usage', ...(origin ? { origin } : {}) }, req, res).then((handled) => {
+      void serveUsage({ db, artifactDir, token, uiDir, mountPath: '/usage', log, ...(origin ? { origin } : {}) }, req, res).then((handled) => {
         if (!handled) next();
       });
     });

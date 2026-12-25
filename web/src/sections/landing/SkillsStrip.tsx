@@ -35,7 +35,7 @@ export function SkillsStrip() {
           </Link>
         </motion.div>
 
-        <motion.div {...rise} className="mt-12 grid gap-6 lg:grid-cols-[1fr_1.15fr]">
+        <motion.div {...rise} className="mt-12 grid grid-cols-1 gap-6 lg:grid-cols-[1fr_1.15fr]">
           <ul className="grid grid-cols-2 gap-px self-start overflow-hidden border border-white/[0.08] bg-white/[0.06]">
             {SKILL_DEMOS.map((s, i) => {
               const on = i === index;

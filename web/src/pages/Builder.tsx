@@ -68,7 +68,7 @@ export function Builder() {
 
         <motion.div
           {...rise}
-          className="mt-14 grid gap-px overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.06] md:grid-cols-3"
+          className="mt-14 grid grid-cols-1 gap-px overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.06] md:grid-cols-3"
         >
           {NOTES?.map(([t, d]) => (
             <div key={t} className="bg-[rgb(11_11_14)] p-6">

@@ -2,7 +2,9 @@ import { promises as fs } from 'node:fs';
 import { execa } from 'execa';
 import { z } from 'zod';
 import type { ContentPart } from '../../providers/types.js';
-import { type Tool, safeResolve, textPart, withSecurityNotes } from './types.js';
+import { gitEnv } from '../../github/gitSafe.js';
+import { resolveInside } from './jail.js';
+import { type Tool, textPart, withSecurityNotes } from './types.js';
 
 /**
  * Apply several exact-string edits to one file in a single call. Each edit must
@@ -36,10 +38,10 @@ export const multiEdit: Tool = {
     const { path: rel, edits } = z
       .object({
         path: z.string(),
-        edits: z.array(z.object({ old_string: z.string(), new_string: z.string() })).min(1),
+        edits: z.array(z.object({ old_string: z.string().min(1), new_string: z.string() })).min(1),
       })
       .parse(args);
-    const abs = safeResolve(ctx.cwd, rel);
+    const abs = await resolveInside(ctx.cwd, rel);
     let body = await fs.readFile(abs, 'utf8');
     edits.forEach((e, i) => {
       const first = body.indexOf(e.old_string);
@@ -47,7 +49,7 @@ export const multiEdit: Tool = {
       if (body.indexOf(e.old_string, first + 1) !== -1) {
         throw new Error(`edit #${i + 1}: old_string is not unique; add more context.`);
       }
-      body = body.replace(e.old_string, e.new_string);
+      body = body.slice(0, first) + e.new_string + body.slice(first + e.old_string.length);
     });
     await fs.writeFile(abs, body, 'utf8');
     const inserted = edits.map((e) => e.new_string).join('\n');
@@ -78,7 +80,10 @@ export const glob: Tool = {
     const out: string[] = [];
     try {
       for await (const entry of fs.glob(pattern, { cwd: ctx.cwd })) {
-        out.push(entry as string);
+        // The pattern may climb out (`../*`) or go through a link; the match may not.
+        const rel = String(entry);
+        if (!(await resolveInside(ctx.cwd, rel).then(() => true, () => false))) continue;
+        out.push(rel);
         if (out.length >= cap) break;
       }
     } catch (err) {
@@ -113,13 +118,13 @@ export const gitHistory: Tool = {
     try {
       if (mode === 'blame') {
         if (!rel) throw new Error('blame requires a path.');
-        safeResolve(ctx.cwd, rel);
-        const { stdout } = await execa('git', ['blame', '--date=short', '-L', '1,120', rel], { cwd: ctx.cwd, reject: false });
+        await resolveInside(ctx.cwd, rel);
+        const { stdout } = await execa('git', ['blame', '--date=short', '-L', '1,120', '--', rel], { cwd: ctx.cwd, reject: false, env: gitEnv(), extendEnv: false });
         return textPart(stdout.slice(0, 20_000) || '(no blame output)');
       }
       const logArgs = ['log', `-n${limit ?? 15}`, '--pretty=format:%h %ad %an: %s', '--date=short'];
       if (rel) logArgs.push('--', rel);
-      const { stdout } = await execa('git', logArgs, { cwd: ctx.cwd, reject: false });
+      const { stdout } = await execa('git', logArgs, { cwd: ctx.cwd, reject: false, env: gitEnv(), extendEnv: false });
       return textPart(stdout || '(no history)');
     } catch (err) {
       return textPart(`git_history failed: ${(err as Error).message}`);

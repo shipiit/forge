@@ -1,6 +1,8 @@
 import { parseFilters, type TriggerFilter } from './github/filters.js';
 import { parseRoutines, type Routine } from './routines.js';
-import { parseCap } from './util/budget.js';
+import { NO_APPROVALS, parseApprovals, type ApprovalPolicy } from './github/approval.js';
+import { DEFAULT_BRANCH_PREFIX, parseBranch, parseBranchPrefix, parseNames } from './github/names.js';
+import { NO_CAP, parseCap } from './util/budget.js';
 import type { FindingIssueMode } from './github/findingIssues.js';
 import type { ReviewFinding } from './github/review.js';
 import type { BlockLevel } from './scan/report.js';
@@ -11,6 +13,17 @@ export interface ForgeConfig {
   model?: string;
   /** Label that triggers a fix. */
   triggerLabel: string;
+  /** Account whose assignment to an issue triggers a fix. */
+  assigneeTrigger?: string;
+  /** Branch fixes start from and are opened against. Undefined means the default branch. */
+  baseBranch?: string;
+  /** How the branches Forge makes begin. */
+  branchPrefix: string;
+  /** Bots that may start work with a comment, by exact name. */
+  allowedBots: string[];
+  /** Whose comments the model reads. An empty first list means every person. */
+  includeCommentsBy: string[];
+  excludeCommentsBy: string[];
   /** Mention handle that addresses the agent, e.g. "@shipit-forge". */
   triggerPhrase: string;
   /** When to attempt a fix: on the trigger label, on every opened issue, or never. */
@@ -23,6 +36,17 @@ export interface ForgeConfig {
   testCommand?: string;
   /** Review thoroughness. */
   reviewDepth: 'light' | 'standard' | 'deep';
+  /** Another provider to check findings with, and its model. Empty means the run's own. */
+  verifyProvider?: string;
+  verifyModel?: string;
+  /** Try to reproduce serious findings by running code with and without the change. */
+  proveFindings: boolean;
+  /** When a pull request may go in without a person. Set by the repository only. */
+  approvals: ApprovalPolicy;
+  /** Push through GitHub's API, which signs the commits. */
+  signedCommits: boolean;
+  /** MCP servers this repository uses, by name. Undefined when it does not say. */
+  mcp?: string[];
   /** Globs to ignore when reviewing/searching. */
   ignorePaths: string[];
   /** Optional path (in the repo) to a SARIF file to ingest during review. */
@@ -42,10 +66,16 @@ export interface ForgeConfig {
    * change, named after it, into `historyPath` treated as a directory.
    */
   historyMode: 'single' | 'per_commit';
+  /** Whether `/steward` may put Forge in charge of keeping a pull request ready to merge. */
+  steward: boolean;
+  /** Commits a steward may push to one pull request before it hands over to a person. */
+  stewardMaxPushes: number;
   /** Saved agent configurations plus their triggers. */
   routines: Routine[];
   /** USD ceiling for a single run. Infinity means no cap. */
   spendCapPerRunUsd: number;
+  /** USD this repository may spend in a calendar month (UTC). Infinity means no cap. */
+  spendCapPerMonthUsd: number;
   /** Runs allowed per repository per hour. 0 or less means no limit. */
   maxRunsPerHour: number;
   /** Print the token/spend footer under the agent's comments. */
@@ -77,12 +107,23 @@ export function defaultConfig(env: NodeJS.ProcessEnv = process.env): ForgeConfig
   return {
     model: env.FORGE_MODEL || undefined,
     triggerLabel: env.FORGE_TRIGGER_LABEL || 'agent-fix',
+    assigneeTrigger: env.FORGE_ASSIGNEE_TRIGGER || undefined,
+    baseBranch: undefined,
+    branchPrefix: parseBranchPrefix(env.FORGE_BRANCH_PREFIX) ?? DEFAULT_BRANCH_PREFIX,
+    allowedBots: [],
+    includeCommentsBy: [],
+    excludeCommentsBy: [],
     triggerPhrase: (env.FORGE_DISPLAY_HANDLE || '@shipit-forge').toLowerCase(),
     autoFix: (env.FORGE_AUTO_FIX as ForgeConfig['autoFix']) || 'label',
     autoReview: (env.FORGE_AUTO_REVIEW as ForgeConfig['autoReview']) || 'always',
     reviewBehavior: (env.FORGE_REVIEW_BEHAVIOR as ForgeConfig['reviewBehavior']) || 'every_push',
     testCommand: env.FORGE_TEST_COMMAND || undefined,
     reviewDepth: (env.FORGE_REVIEW_DEPTH as ForgeConfig['reviewDepth']) || 'standard',
+    verifyProvider: env.FORGE_VERIFY_PROVIDER || undefined,
+    verifyModel: env.FORGE_VERIFY_MODEL || undefined,
+    proveFindings: env.FORGE_PROVE_FINDINGS === '1' || env.FORGE_PROVE_FINDINGS === 'true',
+    approvals: NO_APPROVALS,
+    signedCommits: env.FORGE_SIGNED_COMMITS === '1' || env.FORGE_SIGNED_COMMITS === 'true',
     ignorePaths: [],
     sarifPath: env.FORGE_SARIF_PATH || undefined,
     maxNits: Number(env.FORGE_MAX_NITS ?? 5),
@@ -91,8 +132,11 @@ export function defaultConfig(env: NodeJS.ProcessEnv = process.env): ForgeConfig
     historyEnabled: env.FORGE_HISTORY === '1',
     historyPath: env.FORGE_HISTORY_PATH || 'docs/CHANGE-HISTORY.md',
     historyMode: (env.FORGE_HISTORY_MODE as ForgeConfig['historyMode']) || 'single',
+    steward: env.FORGE_STEWARD !== '0' && env.FORGE_STEWARD !== 'false',
+    stewardMaxPushes: 10,
     routines: [],
     spendCapPerRunUsd: parseCap(env.FORGE_SPEND_CAP_RUN),
+    spendCapPerMonthUsd: NO_CAP,
     maxRunsPerHour: Number(env.FORGE_MAX_RUNS_PER_HOUR ?? 0),
     // Off unless asked for. What a run cost is business information — how much
     // a team spends on review, and by inference how much code it is shipping —
@@ -128,6 +172,12 @@ export function mergeConfig(raw: unknown, base: ForgeConfig = defaultConfig()): 
   return {
     model: typeof r.model === 'string' ? r.model : base.model,
     triggerLabel: typeof r.trigger_label === 'string' ? r.trigger_label : base.triggerLabel,
+    assigneeTrigger: typeof r.assignee_trigger === 'string' && r.assignee_trigger.trim() ? r.assignee_trigger.trim() : base.assigneeTrigger,
+    baseBranch: parseBranch(r.base_branch) ?? base.baseBranch,
+    branchPrefix: parseBranchPrefix(r.branch_prefix) ?? base.branchPrefix,
+    allowedBots: parseNames(r.allowed_bots) ?? base.allowedBots,
+    includeCommentsBy: parseNames(r.include_comments_by_actor) ?? base.includeCommentsBy,
+    excludeCommentsBy: parseNames(r.exclude_comments_by_actor) ?? base.excludeCommentsBy,
     triggerPhrase:
       typeof r.trigger_phrase === 'string' && r.trigger_phrase.trim()
         ? r.trigger_phrase.trim().toLowerCase()
@@ -137,6 +187,12 @@ export function mergeConfig(raw: unknown, base: ForgeConfig = defaultConfig()): 
     reviewBehavior: enumOr(r.review_behavior, REVIEW_BEHAVIORS, base.reviewBehavior),
     testCommand: typeof r.test_command === 'string' ? r.test_command : base.testCommand,
     reviewDepth: enumOr(r.review_depth, ['light', 'standard', 'deep'] as const, base.reviewDepth),
+    verifyProvider: typeof r.verify_provider === 'string' ? r.verify_provider.trim().toLowerCase() : base.verifyProvider,
+    verifyModel: typeof r.verify_model === 'string' ? r.verify_model.trim() : base.verifyModel,
+    proveFindings: typeof r.prove_findings === 'boolean' ? r.prove_findings : base.proveFindings,
+    approvals: r.approvals !== undefined ? parseApprovals(r.approvals) : base.approvals,
+    signedCommits: typeof r.signed_commits === 'boolean' ? r.signed_commits : base.signedCommits,
+    mcp: Array.isArray(r.mcp) ? r.mcp.filter((n): n is string => typeof n === 'string') : base.mcp,
     ignorePaths: Array.isArray(r.ignore_paths)
       ? r.ignore_paths.filter((p): p is string => typeof p === 'string')
       : base.ignorePaths,
@@ -147,11 +203,15 @@ export function mergeConfig(raw: unknown, base: ForgeConfig = defaultConfig()): 
     historyEnabled: typeof r.history === 'boolean' ? r.history : base.historyEnabled,
     historyPath: typeof r.history_path === 'string' ? r.history_path : base.historyPath,
     historyMode: enumOr(r.history_mode, ['single', 'per_commit'] as const, base.historyMode),
+    steward: typeof r.steward === 'boolean' ? r.steward : base.steward,
+    stewardMaxPushes: Math.max(1, intOr(r.steward_max_pushes, base.stewardMaxPushes)),
     routines: r.routines !== undefined ? parseRoutines(r.routines) : base.routines,
     spendCapPerRunUsd:
       typeof r.spend_cap_per_run_usd === 'number' && r.spend_cap_per_run_usd > 0
         ? r.spend_cap_per_run_usd
         : base.spendCapPerRunUsd,
+    spendCapPerMonthUsd:
+      typeof r.spend_cap_per_month_usd === 'number' && r.spend_cap_per_month_usd > 0 ? r.spend_cap_per_month_usd : base.spendCapPerMonthUsd,
     maxRunsPerHour: intOr(r.max_runs_per_hour, base.maxRunsPerHour),
     showCost: typeof r.show_cost === 'boolean' ? r.show_cost : base.showCost,
     secretScan: typeof r.secret_scan === 'boolean' ? r.secret_scan : base.secretScan,

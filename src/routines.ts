@@ -41,6 +41,8 @@ export interface Routine {
   filters: TriggerFilter[];
   /** Tool allowlist for this routine. */
   tools: string[];
+  /** MCP servers it may use, by the names the operator gave them. Undefined for the workflow's own routine, which gets the repository's. */
+  mcp?: string[];
   /** Whether the routine may modify files. Read-only by default. */
   write: boolean;
   /**
@@ -91,6 +93,7 @@ export function parseRoutines(raw: unknown): Routine[] {
       events,
       filters: parseFilters(r.filters),
       tools: strList(r.tools),
+      mcp: strList(r.mcp),
       write: r.write === true,
       report: r.report === 'none' ? 'none' : 'issue',
     });
@@ -155,7 +158,7 @@ export function renderScheduleWorkflow(routines: Routine[]): string {
     .map(
       (r) =>
         `      - name: ${r.name}\n` +
-        `        uses: shipiit/forge@v1\n` +
+        `        uses: shipiit/forge@v2\n` +
         `        with:\n` +
         `          routine: ${r.name}\n` +
         `          anthropic-api-key: \${{ secrets.ANTHROPIC_API_KEY }}`,

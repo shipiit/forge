@@ -24,7 +24,7 @@ export function ScannersSection() {
       title="Four passes, one report"
       lead="A model is good at judging whether something is reachable and worth worrying about. It is unreliable at checking four thousand lines the same way twice. So the deterministic scanners run first — credentials, infrastructure, the source code itself, and the dependencies it pulls in — cost no tokens, and give the same answer every time. Their findings are merged and deduplicated with the model's, so one weakness that both notice arrives as one comment rather than three."
     >
-      <div className="grid gap-6 lg:grid-cols-[1fr_460px]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_460px]">
         <div>
           <Triggers rows={SCANS} />
 

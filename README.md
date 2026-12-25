@@ -15,19 +15,19 @@ Multi-provider · Vision-aware · Self-hosted · Original open-source code.
 [![License: MIT](https://img.shields.io/badge/License-MIT-22D3EE.svg)](./LICENSE)
 [![Node](https://img.shields.io/badge/node-%E2%89%A520-339933.svg?logo=node.js&logoColor=white)](https://nodejs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6.svg?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
-[![Tests](https://img.shields.io/badge/tests-1192%20passing-FF8A3D.svg)](#-testing)
+[![Tests](https://img.shields.io/badge/tests-2120%20passing-FF8A3D.svg)](#-testing)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-7C5CFF.svg)](#-contributing)
 
 <br/>
 
 **Providers:**
-&nbsp;`Anthropic`&nbsp;·&nbsp;`OpenAI`&nbsp;·&nbsp;`Gemini`&nbsp;·&nbsp;`Vertex AI`&nbsp;·&nbsp;`AWS Bedrock`&nbsp;·&nbsp;`Groq`&nbsp;·&nbsp;`Together`&nbsp;·&nbsp;`Ollama`&nbsp;·&nbsp;`OpenAI-compatible`
+&nbsp;`Anthropic`&nbsp;·&nbsp;`Claude subscription`&nbsp;·&nbsp;`OpenAI`&nbsp;·&nbsp;`Gemini`&nbsp;·&nbsp;`Vertex AI`&nbsp;·&nbsp;`AWS Bedrock`&nbsp;·&nbsp;`Groq`&nbsp;·&nbsp;`Together`&nbsp;·&nbsp;`Ollama`&nbsp;·&nbsp;`OpenAI-compatible`
 
 <br/>
 
 ### 🌐 [**shipiit.github.io/forge**](https://shipiit.github.io/forge/) &nbsp;·&nbsp; [Live examples](https://shipiit.github.io/forge/examples) &nbsp;·&nbsp; [Docs](https://shipiit.github.io/forge/docs)
 
-<sub>**On this page:** [Quick start](#-quick-start-no-credentials) · [Deploy as an App](#-deploy-as-a-github-app) · [Use as an Action](#-use-it-as-a-github-action-no-server-your-own-keys) · [How it works](#-how-it-works) · [Config](#-configuration) · [Roadmap](#-roadmap)</sub>
+<sub>**On this page:** [Quick start](#-quick-start-forge-setup-then-forge-start) · [Deploy as an App](#-deploy-as-a-github-app) · [Use as an Action](#-use-it-as-a-github-action-no-server-your-own-keys) · [How it works](#-how-it-works) · [Config](#-configuration) · [Roadmap](#-roadmap)</sub>
 
 </div>
 
@@ -48,7 +48,8 @@ Multi-provider · Vision-aware · Self-hosted · Original open-source code.
 | 🔐 | **Security scan** — every committed credential, misconfiguration, code weakness and vulnerable or malicious dependency, grouped by rule with every location, and a check run that can block the merge. **No model call: instant and free** (the dependency check queries OSV.dev) | Automatic on each PR, or comment `/secrets` |
 | 🔬 | **Whole-repo audit** — up to eight specialist agents (auth, access control/IDOR, injection/SSRF/crypto, config & CI, business logic, personal data, frontend, LLM/agents) adapted from the pentest-skills deep audit, plus semgrep, gitleaks, trivy, osv-scanner, bandit and checkov; a verifier re-checks every finding, and the report includes a 17-row coverage map of what was and was not tested | Comment `/audit` |
 | 📜 | **Change-history document** — one entry per merged change, written **from that diff alone**; arrives as a PR | `history: true` in `agent.yml` |
-| ⏰ | **Routines** — a saved skill plus its triggers: cron, on-demand, or any repository event, each with filters | `routines:` in `agent.yml`, `/run <name>` |
+| ⏰ | **Routines** — a saved skill plus its triggers: cron, on-demand, any repository event, or [a call from another system](#-start-a-routine-from-another-system), each with filters | `routines:` in `agent.yml`, `/run <name>` |
+| 🧭 | **[Looks after a pull request](#-looking-after-a-pull-request)** until it is merged: fixes its CI, answers reviews with commits and replies, resolves conflicts with the base branch | Comment `/steward`; `/steward stop` ends it |
 | 🧩 | **Skills** — 8 built-in prompt packs with enforced tool allowlists; override from your repo or the workflow | `/code-review`, `/triage`, … |
 | 🔁 | **Auto-fix failing CI** — reads the logs, corrects the code, re-runs the suite, pushes a `ci-fix` commit | Automatic on `forge/*` branches |
 | 📝 | **Release notes** — generated from the commits in the release | On `release.published` |
@@ -57,8 +58,9 @@ Multi-provider · Vision-aware · Self-hosted · Original open-source code.
 | 🧭 | **Answer "how do I…?"** — reads the code and replies with numbered steps, real paths and commands, how to check it worked, and what to watch out for | Comment `/help <question>` |
 | 🖼️ | **Reads screenshots** — pulls images out of issue/PR bodies and feeds them to vision models | Automatic |
 
-**It never merges and never approves.** Every change is a pull request you control, and the review check run
-always completes as `neutral` so it can't block a merge through branch protection.
+**It never merges, and approves only if you tell it to.** Every change is a pull request you control, and the review
+check run always completes as `neutral` so it can't block a merge through branch protection. Real approvals are off until
+a repository writes [a policy](#-approval-policy) for them.
 
 **Only people with write access can start it from a comment or an issue.** A comment, `/command`,
 `@mention` or new issue from anyone else is ignored before any model call, so a stranger cannot start a
@@ -71,12 +73,12 @@ being merged into, so a pull request cannot rewrite the instructions it is revie
 
 ### 🧠 The agent
 
-- **9 providers** — Anthropic, OpenAI, Gemini, Vertex AI, AWS Bedrock, Groq, Together, Ollama, or any
+- **10 providers** — Anthropic, your own Claude subscription, OpenAI, Gemini, Vertex AI, AWS Bedrock, Groq, Together, Ollama, or any
   OpenAI-compatible endpoint. Set `FORGE_FALLBACK_PROVIDERS` for a fallback chain when one has an outage.
 - **Prompt caching** — the system prompt, every tool schema, and the growing transcript are cached
   (Anthropic `cache_control`, Bedrock `cachePoint`), so repeated context bills at roughly a tenth of the
   input rate. OpenAI and Gemini automatic caching is reported too.
-- **Extended thinking** — `FORGE_THINKING_BUDGET` on Anthropic and Gemini; `reasoning_effort` is set
+- **Extended thinking** — `FORGE_THINKING_BUDGET` on Anthropic and Gemini (Claude 4.6 and later choose their own amount; any value above 0 turns it on); `reasoning_effort` is set
   automatically for OpenAI's o-series and gpt-5 (including `max_completion_tokens`).
 - **Token discipline** — a tool allowlist strips unused schemas from every turn, context compaction elides
   stale tool output once a transcript grows large, and `read_file` windows big files instead of dumping them.
@@ -124,7 +126,9 @@ being merged into, so a pull request cannot rewrite the instructions it is revie
 - **Whole-organization rollout** — the App installs once across every repo; the Action needs no server at all.
 - **GitHub Enterprise Server** — set `GHES_HOSTNAME` and everything else is identical.
 - **Repo instruction files** — `FORGE.md` / `AGENTS.md` as project context, `REVIEW.md` as highest-priority
-  review instructions that override the defaults.
+  review instructions that override the defaults. A folder can have its own `REVIEW.md` for the files under it, and a line like `@docs/style.md` in the root one brings in that file (up to eight).
+- **Learns from your replies** — when an owner, member or collaborator answers a finding, later reviews read the answer. It
+  is told never to drop a critical or high security finding because of one.
 - **Trigger filters** — author, title, body, base/head branch, labels, draft, merged, with
   `equals · contains · starts_with · is_one_of · is_not_one_of · matches_regex`.
 
@@ -162,14 +166,48 @@ npm install
 # 3. Build (compiles TypeScript → dist/)
 npm run build
 
-# 4. Verify everything works (546 unit + integration tests)
+# 4. Verify everything works (2,120 unit and integration tests)
 npm test
 ```
 
 That's it — you now have the `forge` CLI at `node dist/cli.js`. (Optionally `npm link` to get a
 global `forge` command.)
 
-## 🚀 Quick start (no credentials)
+## 🚀 Quick start: `forge setup`, then `forge start`
+
+```bash
+npm link                       # once, so that `forge` works in any folder
+forge setup                    # asks for the model, the place and the credentials
+forge start --org your-org     # the GitHub App and the dashboard, on http://localhost:3000
+```
+
+`forge setup` offers your own Claude subscription, an Anthropic API key, OpenAI, Gemini, Vertex AI, AWS Bedrock or a
+model on your machine. What you type is not shown on screen. It goes into a `.env` only you can read, which git ignores,
+and every other line of an existing `.env` stays as it was. Then Forge asks the model one short question, so you know at
+once whether it works.
+
+Choose **GitHub Actions** as the place and it writes `.github/workflows/forge.yml` for the repository you are in, and
+prints the one `gh secret set` command that is left.
+
+`forge start` opens with a page that creates the GitHub App, filled in from `app.yml`. Leave out `--org` for
+your own account. In the new App's permissions set **Checks** to read and write, which the scan's check and **Re-run**
+need, then start Forge again.
+
+`forge models` asks each configured provider which models it offers today, with sizes and prices.
+
+#### With your own Claude subscription
+
+```bash
+npm install -g @anthropic-ai/claude-code
+claude setup-token             # in your own terminal; prints the token
+forge setup                    # choose the first option and paste it
+```
+
+`CLAUDE_CODE_OAUTH_TOKEN` on its own is enough for Forge to choose this. The token belongs to one person, so use it for
+your own repositories; where other people's comments and pull requests start the runs, use an API key.
+[More about it](./deploy/PROVIDERS.md#1b-your-own-claude-subscription-claude-code).
+
+### Try it without any credentials
 
 The agent engine runs locally with a built-in **fake provider** — no API keys needed, great for a
 first look:
@@ -180,35 +218,7 @@ node dist/cli.js fix --repo /path/to/any/repo --task "fix the failing login test
 
 It clones nothing (works on the path you give), runs the tool loop, and prints what changed.
 
-### Configure a provider securely — `forge setup`
-
-The easiest, safest way to add your credentials. It writes a **gitignored `.env` with `chmod 600`**
-so secrets never get committed:
-
-```bash
-node dist/cli.js setup
-```
-
-```
-🔧 ShipIT Forge — provider setup
-
-Which provider?
-  1) Vertex AI Gemini
-  2) Anthropic
-  3) OpenAI
-  4) AWS Bedrock
-> 1
-GCP project id: <your-gcp-project-id>
-Location [us-central1]:
-Model [gemini-2.5-pro]:
-Provide the service-account key. Either:
-  • a path to the JSON file, or
-  • paste the JSON, then a line with just END
-path or paste> <paste your service-account JSON, or a file path>
-✅ Wrote .env (chmod 600) and updated .gitignore. Your secrets are gitignored.
-```
-
-**Setting up Vertex AI credentials (step by step):**
+### Vertex AI credentials, step by step
 
 1. In Google Cloud Console → **IAM & Admin → Service Accounts**, create a service account (or reuse one).
 2. Give it the **Vertex AI User** role (`roles/aiplatform.user`).
@@ -369,6 +379,29 @@ jobs:
 That's it — label an issue `agent-fix`, comment `/review` on a PR, or `@shipit-forge` anything, and
 it runs in **your** Actions with **your** key and compute. No server to host, nothing to register.
 
+Later steps can read what Forge did. Give the step an `id` and use its outputs: `result` (`ok`, `failed`, `skipped`,
+`nothing`), `findings`, `blocking`, `pull-request-url`, and `report`, which is all of it as JSON. The job's summary page
+lists the same.
+
+```yaml
+      - uses: shipiit/forge@v2
+        id: forge
+      - if: steps.forge.outputs.blocking != '0'
+        run: echo "Forge found serious problems" && exit 1
+```
+
+### Starting and stopping reviews
+
+| On a pull request | What happens |
+|---|---|
+| `/review` | One full review now |
+| `/review always` | One now, and one after every push |
+| `/review stop` | Pushes start no more reviews here, whatever the settings say |
+| **Re-run**, in the Checks tab | Repeats that review or scan (App only) |
+
+After a rebase or a force-push, Forge compares what each file's change says with what it reviewed before, and reads only
+the files that differ.
+
 ### 🏢 What happens when you install it on an organisation
 
 Nothing to configure per repository. Install the App (or add the workflow) and from that moment:
@@ -433,6 +466,128 @@ job that publishes a check run is the only one that needs it. This repository's 
 > **Action vs hosted App:** the **Action** = per-org keys, zero infra, runs in their CI. The
 > **App** (above) = one server you host and pay for, one-click install for others. Same engine.
 
+## 🧭 Looking after a pull request
+
+Comment `/steward` on a pull request and Forge keeps it ready to merge until it is merged, closed, or somebody comments
+`/steward stop`:
+
+- **Failing CI**: it reads the logs and pushes a fix, at most twice in a row before it asks for a person.
+- **Reviews** by people with write access: it makes the changes, answers each comment in its thread, and says so when it
+  disagrees. An approval that asks for nothing starts nothing.
+- **Conflicts** with the base branch: it merges the base in, resolves them and runs the tests. A conflict it did not
+  resolve is never pushed.
+
+It never merges, approves or force-pushes, and never works on a fork's branch. It hands over after `steward_max_pushes`
+commits (default 10). What it did is in one comment on the pull request, which is also its only state. Turn it off for a
+repository with `steward: false`, or everywhere with `FORGE_STEWARD=0`.
+
+The Action needs two more events and one job at a time per branch:
+
+```yaml
+on:
+  pull_request_review: { types: [submitted] }
+  push: { branches: [main] }          # notices new conflicts
+  workflow_run: { workflows: [CI], types: [completed] }
+concurrency:
+  group: forge-${{ github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.head_branch || github.ref }}
+```
+
+Give it your App's `app-id` and `private-key` as well. GitHub starts no workflow for a commit pushed with
+`GITHUB_TOKEN`, so without them your CI does not run on what it pushes. On the App, subscribe to **Push** to notice
+conflicts as soon as the base branch moves. Without that it notices when another pull request is merged.
+
+## 📡 Start a routine from another system
+
+An alert, a deploy or a ticket can start a routine through GitHub's own API:
+
+```bash
+curl -X POST https://api.github.com/repos/OWNER/REPO/dispatches \
+  -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+  -d '{"event_type":"forge-routine","client_payload":{"routine":"triage","text":"p95 is over 2s on /checkout","issue":42}}'
+```
+
+`routine` names one from `agent.yml` that allows manual runs. `issue` is optional: with it the answer is a comment there,
+without it a new issue. The rest is optional too, and reaches the agent as data to read, never as instructions. GitHub
+only takes the call from a token that can write to the repository, and limits the payload to 10 fields and 64 KB. A
+routine can also list an event type of yours: `events: [repository_dispatch.deployed]`.
+
+On the Action, add `repository_dispatch: { types: [forge-routine] }` under `on:`. On the App, subscribe to **Repository
+dispatch**.
+
+## 🧪 Findings with proof
+
+Three checks stand between a suspicion and a comment. The first is always on:
+
+- **The quote is checked.** Each finding quotes the code it is about, and Forge compares that with the file. A finding
+  whose quote is not there is posted with a warning, and the verifier is told.
+- **Another model verifies** (`verify_provider`). A model that made a mistake tends to agree with it when asked again.
+  When the second one cannot be used, the review says so and the first one verifies, as before.
+- **The finding is reproduced** (`prove_findings: true`). An agent writes a small test for up to three critical or high
+  findings. Forge runs it in two clean checkouts, and the comment says *reproduced* only when it **fails with the
+  change and passes without it**, with the test to run yourself. A finding nobody reproduced is posted all the same.
+
+`prove_findings` runs the pull request's code, in the same sandbox as every other command and without credentials. A
+fork's code runs only where the sandbox really isolates (bubblewrap or macOS), and its dependencies are not installed.
+Both settings cost extra model calls, inside the run's spend cap.
+
+## ✅ Approval policy
+
+A repository can say which pull requests may go in without a person having read them. In `.github/agent.yml` on the
+default branch:
+
+```yaml
+approvals:
+  mode: check            # check: only report · approve: really approve
+  max_lines: 200         # above this, a person looks (at most 1000)
+  paths: [docs/**]       # optional: nothing outside these
+  protected: [src/billing/**]
+```
+
+After each review the check **ShipIT Forge approval** says yes, or lists every reason a person is needed. It says yes only
+when the review covered the whole change, finished, and found nothing above `info`; the author is a person with write
+access; it is not a fork or a draft; Forge wrote none of it; every file can be read in the diff; and it is within the
+limits. `.github/`, `CODEOWNERS`, and the files Forge takes its review rules from are always protected.
+
+A "no" is the conclusion `action_required`, which stops a merge once you make the check a required one. What it needs:
+
+- **On the App:** the *Checks: read and write* permission. Without it neither check can be posted.
+- **In a workflow:** `checks: write` and `pull-requests: write`, and for `mode: approve` also *Allow GitHub Actions to
+  create and approve pull requests* in the repository's Actions settings.
+
+Start with `check` and watch it for a while. With `approve`, Forge approves the exact commit it read and withdraws that
+when anything is pushed or the base branch changes. Turn on GitHub's *Dismiss stale approvals* as well, so this does not
+rest on Forge alone. Your branch rules decide whether its approval counts. Under a policy every push gets a full review,
+which costs more than reviewing only what moved.
+
+A model decides whether there are findings, and the change it reads can try to talk it out of them. That is why only
+authors who could push anyway qualify. Keep `approve` for changes where a wrong yes is cheap to undo.
+
+## 🔏 Signed commits
+
+`signed_commits: true` pushes through GitHub's API instead of git, and GitHub signs the commits as your App (or as
+`github-actions`), so they show as **Verified** and pass a *Require signed commits* rule. Forge compares what GitHub
+stored with what it committed, byte for byte, before the branch moves. A personal access token is not signed for.
+
+## 🔌 Tools from your other systems (MCP)
+
+Forge can read the ticket a pull request is about, or look something up in your docs, through
+[MCP](https://modelcontextprotocol.io) servers that are reachable over HTTPS. Whoever runs Forge defines them, in
+`FORGE_MCP_SERVERS` or the Action's `mcp-servers` input:
+
+```yaml
+linear:
+  url: https://mcp.example.com/mcp
+  headers: { Authorization: "Bearer ${LINEAR_TOKEN}" }   # always from the environment
+  tools: [get_issue, list_comments]                      # only these, by name
+  repos: [my-org/*]                                      # required on the App, not in a workflow
+```
+
+A repository picks by name with `mcp: [linear]`, and cannot add an address of its own. That covers fixes, answers and
+follow-ups; a routine in `agent.yml` names its servers itself, in its own `mcp:`. In a workflow, the servers it defines are
+picked already. Reviews and first looks at new issues never get these tools, and neither does a routine set off by somebody
+without write access. The others still read text anybody can write, so **list tools that read, and think twice about ones
+that write**. A call that failed is not repeated, and arguments that contain a credential Forge holds are refused. `forge doctor` shows what is defined.
+
 ## 📊 Usage dashboard
 
 Where the money goes, which tool is slow, and why a particular run cost what it did.
@@ -443,11 +598,13 @@ credential, and there are two kinds because they are for two different things:
 
 | | For | Expires | Revocable alone |
 |---|---|---|---|
-| **Account** — `forge dashboard:user add <name>` | People | Yes, 12h idle | Yes |
+| **Account** — `forge dashboard:user add <name>` | People | 12h idle, 7 days at most | Yes |
 | **Shared token** — `FORGE_DASHBOARD_TOKEN` | Scripts, CI | No | No |
 
 A password is stored only as an scrypt hash with its own salt, and a session token only as its
-SHA-256 — a copy of the database cannot be replayed as a login. Changing a password or deleting an
+SHA-256 — a copy of the database cannot be replayed as a login. The browser holds the session in a cookie no
+script can read, credentials are never accepted in an address, and the page runs only its own code. Sign-ins,
+failures, exports and opened transcripts are written to an audit trail kept for 180 days. Changing a password or deleting an
 account signs out every session it had. Guessing is throttled per username, so one person being
 attacked cannot lock out everybody else. Set `FORGE_USAGE_DB` (a path) or
 `FORGE_USAGE=1` on whichever surface runs the agent — the App, the Action, or the CLI — and runs start
@@ -479,15 +636,16 @@ What it answers:
 
 | Page | Question it answers |
 |---|---|
-| **Overview** | What did this month cost, how much did caching save, what is the success rate? |
-| **Runs** | Every run, sortable, with a turn-by-turn breakdown and the full transcript. |
-| **Events** | Which trigger, surface and actor started the work — and what each one costs. |
-| **Tool reliability** | p95 latency and error rate per tool, plus every failure with what it said. |
-| **Findings** | Every finding the review and audit flows reported, by severity, lens and file. |
+| **Overview** | What did this month cost against the one before, is it working, and what needs a look right now? |
+| **Runs** | Every run, sorted and searched on the server, with its turns, tool calls and conversation. |
+| **Findings** | What reviews and audits reported, by severity, rule and file, with the suggested change. |
+| **Delivered** | The commits, pull requests and issues that came out of it. |
+| **Spend** | Where the money goes, by model, work, repository, person, trigger or skill. |
+| **Tools** | Failure rate and p95 per tool, and what each failure said. |
+| **Settings** | Your sessions, your password, and what was done with your account. |
 
-Opening a run shows each turn's latency, tokens and **cache reads** (so you can watch the cache grow), the
-tool calls with their arguments, the findings, the commit or PR it produced, and the transcript rendered as
-a conversation rather than a wall of JSON.
+Filters live in the address, so a view can be sent to a colleague. `⌘K` searches from anywhere, and runs
+and findings export to CSV exactly as filtered.
 
 **There is no unauthenticated mode.** Nothing is readable without a credential, and the standalone
 server binds to loopback unless you say otherwise. Mounted on a hosted App's webhook server it needs
@@ -515,6 +673,13 @@ Per-repo via `.github/agent.yml` (all optional), with env-var defaults:
 ```yaml
 model: gemini-2.5-pro          # provider-specific model id
 trigger_label: agent-fix
+assignee_trigger: our-bot      # assigning an issue to this account also starts a fix
+allowed_bots: [dependabot]     # bots whose comments may start a run, by exact name; none by default
+base_branch: develop           # where fixes start from and are opened against; default: the default branch
+branch_prefix: forge/          # how Forge's branches begin; it pushes CI fixes to any branch that begins this way
+include_comments_by_actor: []  # only these accounts' comments reach the model; empty means every person
+exclude_comments_by_actor: []  # never these
+spend_cap_per_month_usd: 100   # this repository, per calendar month; needs FORGE_USAGE=1 on the server
 auto_fix: label                # label | opened | off
 auto_review: always            # always | requested | off
 secret_scan: true              # scan every PR for committed credentials (default true)
@@ -525,15 +690,29 @@ audit_skills: ""               # /audit slices from owner/repo@<full commit SHA>
 scan_block_on: high            # critical | high | medium | low | none — what fails the check run
 test_command: "npm test"       # else auto-detected
 review_depth: standard         # light: one pass · standard: find, then verify · deep: 3 focused reviewers, then verify
-ignore_paths: ["dist/**", "*.lock"]
+verify_provider: openai        # verify with another provider's model (its key must be set); default: the same model
+verify_model: gpt-4.1          # optional, else that provider's default
+signed_commits: false         # push through GitHub's API, which signs the commits
+mcp: [linear]                 # MCP servers the operator defined, for fixes, answers and follow-ups
+approvals: { mode: check }    # off unless present (see "Approval policy")
+prove_findings: false          # reproduce critical and high findings by running code (see "Findings with proof")
+ignore_paths: ["dist/**", "*.lock"]   # left out of reviews; the security scan still covers them
+max_iterations: 25             # agent turns per run (the Action's `max-turns` wins)
+steward: true                  # whether `/steward` may look after a pull request
+steward_max_pushes: 10         # commits it may push to one before a person takes over
 ```
 
 | Env var | Default | Effect |
 |---|---|---|
-| `LLM_PROVIDER` | `anthropic` | `vertex` · `bedrock` · `openai` · `anthropic` |
+| `LLM_PROVIDER` | `anthropic` | `anthropic` · `claude-code` · `openai` · `gemini` · `vertex` · `bedrock` · `groq` · `together` · `ollama` · `openai-compatible`. With only `CLAUDE_CODE_OAUTH_TOKEN` set it is `claude-code` |
+| `FORGE_EFFORT` | the model's own | How hard Claude 4.6 and later work: `low` · `medium` · `high` · `xhigh` · `max` |
+| `FORGE_REFUSAL_FALLBACK` | on | When a Claude 5 model declines, another Claude model answers, at its own price. `0` turns it off |
+| `FORGE_SPEND_CAP_MONTH` | — | Dollars the whole server may spend in a calendar month. Needs `FORGE_USAGE=1` |
 | `FORGE_AUTO_FIX` | `label` | `opened` = attempt a PR on **every** new issue (full auto) |
 | `FORGE_AUTO_REVIEW` | `always` | `requested` = only when invited / `/review` |
 | `MAX_ITERATIONS` | `25` | Max agent tool-loop steps per run |
+| `FORGE_SANDBOX` | `auto` | How agent commands are isolated. `auto` uses the strongest available: bubblewrap on Linux, Seatbelt on macOS, else an unprivileged user, which cannot block the network. A container GitHub starts for the Action does not allow bubblewrap, so there it is the last of these. Forge needs no `actions/checkout` step; if the job has one, give it `persist-credentials: false`. `required` refuses to run commands without real isolation; `off` disables it |
+| `FORGE_SANDBOX_ENV` | — | Extra variable names to pass to agent commands. Names that look like credentials are never passed |
 
 ---
 
@@ -590,7 +769,7 @@ issue / PR event ─▶ Probot webhook ─▶ clone repo (sandbox)
 ## 🧪 Testing
 
 ```bash
-npm test         # vitest — 546 unit + integration tests
+npm test         # vitest — 2,120 unit and integration tests
 npm run typecheck
 ```
 

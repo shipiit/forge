@@ -3,6 +3,12 @@
 ShipIT Forge runs as a **GitHub Action in your own CI** (no server to host), the same model as
 Claude Code's GitHub Action. There are two ways to set it up.
 
+## Quickest: let Forge write it
+
+In your repository, run `forge setup` and choose **GitHub Actions**. It writes `.github/workflows/forge.yml` and prints
+the `gh secret set` command for your credential. For your own Claude subscription it adds `provider: claude-code`,
+`claude-code-oauth-token` and `claude-code-version` ([when to use it](./PROVIDERS.md#1b-your-own-claude-subscription-claude-code)).
+
 ## Quick setup (just the Action — works immediately)
 
 1. **Add your model key** to the repo's secrets
@@ -27,7 +33,7 @@ workflows), install the GitHub App as well:
    - **Contents: Read & write** — to modify repository files (push `forge/…` branches)
    - **Issues: Read & write** — to respond to issues
    - **Pull requests: Read & write** — to create PRs and push changes
-   - **Metadata: Read**, **Checks: Read**
+   - **Metadata: Read**, **Checks: Read & write** — the scan publishes a check
    (See [`MARKETPLACE.md`](./MARKETPLACE.md) for the full permissions explainer.)
 2. **Add your model key** to the repository secrets (as above), and add the App credentials as
    secrets: `FORGE_APP_ID` and `FORGE_APP_PRIVATE_KEY`.

@@ -1,4 +1,5 @@
-import { SUPPORTED_PROVIDERS, checkProvider, PROVIDER_REQUIREMENTS, type CheckResult } from './providers/index.js';
+import { parseMcpServers } from './mcp/servers.js';
+import { SUPPORTED_PROVIDERS, checkProvider, chooseProvider, PROVIDER_REQUIREMENTS, type CheckResult } from './providers/index.js';
 import type { ProviderId } from './providers/types.js';
 
 /**
@@ -20,20 +21,26 @@ export interface DoctorReport {
   settings: Array<{ name: string; value: string }>;
 }
 
-export function buildDoctorReport(env: NodeJS.ProcessEnv = process.env): DoctorReport {
-  const active = (env.LLM_PROVIDER || 'anthropic') as ProviderId;
+/** `sandbox` is the line from `describeSandbox`, which has to probe the machine and so is the caller's to get. */
+export function buildDoctorReport(env: NodeJS.ProcessEnv = process.env, sandbox?: string): DoctorReport {
+  const active = chooseProvider(env.LLM_PROVIDER, env);
   const results = SUPPORTED_PROVIDERS.filter((p) => p !== 'fake').map((p) => checkProvider(p, env));
   const fallbacks = (env.FORGE_FALLBACK_PROVIDERS || '')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean) as ProviderId[];
 
+  const mcp = parseMcpServers(env.FORGE_MCP_SERVERS, { env, shared: true });
+
   const settings = [
     { name: 'FORGE_MAX_OUTPUT_TOKENS', value: env.FORGE_MAX_OUTPUT_TOKENS || '16384 (default)' },
     { name: 'MAX_ITERATIONS', value: env.MAX_ITERATIONS || '25 (default)' },
     { name: 'FORGE_PROMPT_CACHE', value: env.FORGE_PROMPT_CACHE === '0' ? 'off' : 'on (default)' },
     { name: 'FORGE_THINKING_BUDGET', value: env.FORGE_THINKING_BUDGET || 'off (default)' },
+    { name: 'FORGE_EFFORT', value: env.FORGE_EFFORT || 'the model\'s own (default)' },
     { name: 'FORGE_REASONING_EFFORT', value: env.FORGE_REASONING_EFFORT || 'auto (default)' },
+    ...(mcp.servers.length + mcp.problems.length ? [{ name: 'FORGE_MCP_SERVERS', value: [...mcp.servers.map((s) => `${s.name} (${s.tools.join(', ')})`), ...mcp.problems.map((p) => `⚠️ ${p}`)].join('; ') }] : []),
+    ...(sandbox ? [{ name: 'FORGE_SANDBOX', value: sandbox }] : []),
   ];
 
   return {
@@ -75,7 +82,7 @@ export function renderDoctorReport(report: DoctorReport): string {
   const ready = report.results.filter((r) => r.ok).length;
   lines.push('', `${ready} of ${report.results.length} providers ready.`);
   if (!report.activeOk) {
-    lines.push(`⚠️  LLM_PROVIDER is set to "${report.active}", which is not configured — runs will fail.`);
+    lines.push(`⚠️  The active provider is "${report.active}", which is not configured — runs will fail.`);
   }
   lines.push('');
   return lines.join('\n');

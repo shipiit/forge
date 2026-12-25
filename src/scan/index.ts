@@ -1,7 +1,9 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { execa } from 'execa';
+import { gitEnv } from '../github/gitSafe.js';
 import type { ReviewFinding } from '../github/review.js';
+import { resolveInside } from '../agent/tools/jail.js';
 import { secretsScanner } from './secrets.js';
 import { iacScanner } from './iac.js';
 import { codeScanner } from './code.js';
@@ -70,7 +72,7 @@ export async function collectFiles(cwd: string, only?: Set<string>, limit = 4000
   // though they had been committed, which is both wrong and the fastest way to
   // teach somebody to ignore this scanner.
   try {
-    const { stdout } = await execa('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd });
+    const { stdout } = await execa('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd, env: gitEnv(), extendEnv: false });
     const tracked = stdout.split('\n').filter(Boolean);
     if (tracked.length) return tracked.slice(0, limit);
   } catch {
@@ -117,7 +119,7 @@ export async function runScanners(ctx: ScanContext, scanners: Scanner[] = SCANNE
     let text: string;
     let size: number;
     try {
-      const abs = path.join(ctx.cwd, rel);
+      const abs = await resolveInside(ctx.cwd, rel);
       const stat = await fs.stat(abs);
       size = stat.size;
       const limit = applicable.some((s) => s.scanAll) ? MAX_WHOLE_FILE_BYTES : MAX_BYTES;

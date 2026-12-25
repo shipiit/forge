@@ -28,6 +28,8 @@ export interface ScanContext {
    * change introduced rather than everything the file already contained.
    */
   base?: string;
+  /** The environment for git commands that talk to the remote; it carries the clone token. */
+  gitEnv?: Record<string, string>;
 }
 
 export interface Scanner {

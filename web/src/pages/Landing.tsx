@@ -9,6 +9,8 @@ import { WhatWeCheck } from '../sections/landing/WhatWeCheck';
 import { DependencyDemo } from '../sections/landing/DependencyDemo';
 import { TrustSection } from '../sections/landing/TrustSection';
 import { WhatItDoes } from '../sections/landing/WhatItDoes';
+import { Powers } from '../sections/landing/Powers';
+import { DashboardTour } from '../sections/landing/DashboardTour';
 import { SkillsStrip } from '../sections/landing/SkillsStrip';
 import { Automation } from '../sections/landing/Automation';
 import { Economics } from '../sections/landing/Economics';
@@ -31,8 +33,10 @@ export function Landing() {
       <DependencyDemo />
       <TrustSection />
       <WhatItDoes />
+      <Powers />
       <SkillsStrip />
       <Automation />
+      <DashboardTour />
       <Economics />
       <Shipped />
       <Pipeline />

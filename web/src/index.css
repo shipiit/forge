@@ -30,8 +30,6 @@
   --bad: 248 113 113;
   --info: 96 165 250;
   --teal: 45 212 191;
-  --series-violet: 167 139 250; /* chart-only hues, so no two series share the accent */
-  --series-pink: 244 114 182;
   --panel-tint: 14 14 18;     /* what .panel fills with */
   --panel-tint-alpha: 0.8;
 
@@ -71,8 +69,6 @@
   --bad: 208 48 48;
   --info: 37 99 235;
   --teal: 13 148 136;
-  --series-violet: 109 40 217;
-  --series-pink: 190 24 93;
   --panel-tint: 255 255 255;
   --panel-tint-alpha: 1;
 

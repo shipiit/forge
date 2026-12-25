@@ -12,6 +12,7 @@
 
 /** Applied on every open. Connection state, not schema. */
 export const PRAGMAS = `
+PRAGMA busy_timeout = 1000;
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
 PRAGMA synchronous = NORMAL;
@@ -178,6 +179,32 @@ CREATE INDEX IF NOT EXISTS sessions_expiry ON dashboard_sessions (expires_at);
 ALTER TABLE findings ADD COLUMN body TEXT;
 ALTER TABLE findings ADD COLUMN suggestion TEXT;
 ALTER TABLE findings ADD COLUMN start_line INTEGER;
+`,
+
+  // Sessions that can be listed and ended one by one, and a trail of who came
+  // in. Recreated rather than altered: tokens issued before this were readable
+  // by any script on the page, so they should stop working.
+  `
+DROP TABLE dashboard_sessions;
+CREATE TABLE dashboard_sessions (
+  token_hash      TEXT PRIMARY KEY,
+  id              TEXT NOT NULL UNIQUE,
+  username        TEXT NOT NULL REFERENCES dashboard_users(username) ON DELETE CASCADE,
+  created_at      INTEGER NOT NULL,
+  last_seen       INTEGER NOT NULL,
+  expires_at      INTEGER NOT NULL,
+  user_agent      TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX sessions_expiry ON dashboard_sessions (expires_at);
+CREATE INDEX sessions_user   ON dashboard_sessions (username);
+CREATE TABLE dashboard_audit (
+  at              INTEGER NOT NULL,
+  actor           TEXT NOT NULL,
+  action          TEXT NOT NULL,
+  detail          TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX audit_time  ON dashboard_audit (at DESC);
+CREATE INDEX audit_actor ON dashboard_audit (actor, at DESC);
 `,
 ];
 

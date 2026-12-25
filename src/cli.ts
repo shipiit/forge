@@ -5,13 +5,17 @@ import { parseFindings, renderAuditReport } from './github/review.js';
 
 import { execa } from 'execa';
 import type { ProviderId } from './providers/types.js';
-import { createLLMClient } from './providers/index.js';
-import { runAgent, DEFAULT_MAX_OUTPUT_TOKENS } from './agent/loop.js';
+import { chooseProvider, createLLMClient } from './providers/index.js';
+import { listModels, renderModels } from './models.js';
+import { runAgent, maxOutputTokens } from './agent/loop.js';
 import { editToolset, reviewToolset, selectTools } from './agent/tools/registry.js';
 import { auditSystemPrompt, fixSystemPrompt, mentionSystemPrompt } from './agent/prompts.js';
 import { applySkill, renderSkillList, resolveSkills } from './agent/skills.js';
 import { createWorkspaceScanner } from './agent/tools/security.js';
-import { runSetup } from './setup.js';
+import { openTerminal } from './setup/terminal.js';
+import { runSetup } from './setup/wizard.js';
+import { beforeStart, placeManifest, startServer } from './start.js';
+import { describeSandbox, detectBackend, sandboxMode } from './agent/sandbox.js';
 import { buildDoctorReport, renderDoctorReport } from './doctor.js';
 import { startDashboard } from './usage/serve.js';
 import { addAccount, changePassword, deleteAccount, renderAccounts } from './usage/accounts.js';
@@ -19,7 +23,7 @@ import { loadCases, runSuite } from './evals/run.js';
 import { isProviderId, modelReviewer } from './evals/model.js';
 import { renderScorecard, regressedAgainst } from './evals/score.js';
 import { cliRun } from './usage/cli.js';
-import { SUPPORTED_PROVIDERS } from './providers/index.js';
+import { SUPPORTED_PROVIDERS, checkProvider } from './providers/index.js';
 import { estimateCost, formatCost } from './util/cost.js';
 
 // Before anything reads process.env: a machine configured through .env should
@@ -34,9 +38,18 @@ program
 
 program
   .command('setup')
-  .description('Interactively configure a provider + credentials, saved securely to .env')
-  .action(async () => {
-    await runSetup(process.cwd());
+  .description('Set Forge up step by step: the model, where it runs, the credentials, and a check that it works')
+  .action(() => runSetup({ dir: process.cwd(), terminal: openTerminal() }));
+
+program
+  .command('start')
+  .description('Run the GitHub App and the dashboard on this machine')
+  .option('--org <name>', 'GitHub organization that will own the App, when creating it')
+  .action(async (opts: { org?: string }) => {
+    if (opts.org) process.env.GH_ORG = opts.org;
+    await placeManifest();
+    console.log(beforeStart());
+    await startServer();
   });
 
 /**
@@ -108,7 +121,7 @@ program
   .option('--baseline <file>', 'Fail if quality dropped against this scorecard', '')
   .option('--save-baseline <file>', 'Write this run to a file to compare against later', '')
   .option('--model-review', 'Also put each case through the model review (needs provider credentials; costs tokens)')
-  .option('--provider <id>', 'Provider for --model-review', process.env.LLM_PROVIDER || 'anthropic')
+  .option('--provider <id>', 'Provider for --model-review', chooseProvider(process.env.LLM_PROVIDER))
   .option('--model <name>', 'Model for --model-review')
   .option('--depth <depth>', 'Review depth for --model-review: light | standard | deep', 'standard')
   .action(async (opts: {
@@ -202,10 +215,20 @@ program
 program
   .command('doctor')
   .description('Check which LLM providers are configured, and what each one is missing')
-  .action(() => {
-    const report = buildDoctorReport();
+  .action(async () => {
+    const report = buildDoctorReport(process.env, describeSandbox(sandboxMode(), await detectBackend()));
     console.log(renderDoctorReport(report));
     if (!report.activeOk) process.exitCode = 1;
+  });
+
+program
+  .command('models')
+  .description('List the models each configured provider offers right now, with sizes and prices')
+  .option('--provider <id>', `Only this one (${SUPPORTED_PROVIDERS.filter((p) => p !== 'fake').join('|')})`)
+  .action(async (opts: { provider?: string }) => {
+    const wanted = SUPPORTED_PROVIDERS.filter((p) => p !== 'fake' && (opts.provider ? p === opts.provider : checkProvider(p).ok));
+    if (opts.provider && wanted.length === 0) throw new Error(`Unknown provider: ${opts.provider}`);
+    console.log(wanted.length ? renderModels(await Promise.all(wanted.map((p) => listModels(p)))) : '\nNo provider is configured. `forge doctor` says what each one needs.\n');
   });
 
 program
@@ -262,7 +285,7 @@ program
       system: applySkill(skill.reports === 'findings' ? auditSystemPrompt() : mentionSystemPrompt(), skill, opts.task),
       initialContent: [{ type: 'text', text: opts.task || `Run the ${skill.name} skill on this repository.` }],
       tools: selectTools(base, { allowed: skill.tools ?? [] }),
-      limits: { maxIterations: Number(opts.maxIterations), maxOutputTokens: DEFAULT_MAX_OUTPUT_TOKENS },
+      limits: { maxIterations: Number(opts.maxIterations), maxOutputTokens: maxOutputTokens() },
       cwd: opts.repo,
       ...(opts.write ? { security: await createWorkspaceScanner(opts.repo) } : {}),
       onEvent: track.listen('main', (e) => {
@@ -308,7 +331,7 @@ program
       system: fixSystemPrompt(),
       initialContent: [{ type: 'text', text: opts.task }],
       tools: editToolset(),
-      limits: { maxIterations: Number(opts.maxIterations), maxOutputTokens: DEFAULT_MAX_OUTPUT_TOKENS },
+      limits: { maxIterations: Number(opts.maxIterations), maxOutputTokens: maxOutputTokens() },
       cwd: opts.repo,
       onEvent: track.listen('main', (e) => {
         if (e.type === 'tool') console.log(`   → ${e.name}(${JSON.stringify(e.args)})`);

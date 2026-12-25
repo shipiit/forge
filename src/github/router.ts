@@ -6,15 +6,24 @@
 
 import { matchesAllFilters, type FilterSubject, type TriggerFilter } from './filters.js';
 
+import { DEFAULT_BRANCH_PREFIX, isNamed } from './names.js';
 import { parseRunCommand } from '../routines.js';
 
 /** Label applied by `review always`; subscribes a PR to push-triggered reviews. */
 export const REVIEW_ALWAYS_LABEL = 'forge:review-always';
 
+/** Applied by `review stop`: no push starts a review here, whatever the settings say. */
+export const REVIEW_OFF_LABEL = 'forge:review-off';
+
 export interface RouteOpts {
   triggerLabel: string;
+  /** Account whose assignment to an issue triggers a fix. */
+  assigneeTrigger?: string;
+  branchPrefix?: string;
   mentionHandle: string; // e.g. "@shipit-forge"
   autoFix: 'label' | 'opened' | 'off';
+  /** Diagnose a new issue in a comment when it is not being fixed outright. */
+  analyzeNewIssues?: boolean;
   autoReview: 'always' | 'requested' | 'off';
   /** Review cadence for automatic triggers. */
   reviewBehavior?: 'opened' | 'every_push' | 'manual';
@@ -24,7 +33,7 @@ export interface RouteOpts {
   historyEnabled?: boolean;
 }
 
-interface RepoBits {
+export interface RepoBits {
   owner: string;
   repo: string;
   defaultBranch: string;
@@ -32,8 +41,11 @@ interface RepoBits {
 
 export type Route =
   | ({ kind: 'fix'; issueNumber: number; issueTitle: string; issueBody: string | null } & RepoBits)
+  | ({ kind: 'analyze'; issueNumber: number; issueTitle: string; issueBody: string | null } & RepoBits)
+  | ({ kind: 'ci'; pulls: Array<{ pullNumber: number; headBranch: string; headSha: string }> } & RepoBits)
   | ({ kind: 'review'; pullNumber: number; securityOnly: boolean; subscribe?: boolean; incremental?: boolean } & RepoBits)
-  | ({ kind: 'followup'; pullNumber: number; question: string } & RepoBits)
+  | ({ kind: 'review-stop'; pullNumber: number } & RepoBits)
+  | ({ kind: 'followup'; pullNumber: number; question: string; commentId?: number } & RepoBits)
   | ({
       kind: 'mention';
       issueNumber: number;
@@ -51,7 +63,7 @@ export type Route =
   | ({ kind: 'routine'; routine: string; args: string; issueNumber?: number } & RepoBits)
   | { kind: 'none'; reason: string };
 
-function repoBits(payload: any): RepoBits | null {
+export function repoBits(payload: any): RepoBits | null {
   const r = payload?.repository;
   if (!r?.owner?.login || !r?.name) return null;
   return { owner: r.owner.login, repo: r.name, defaultBranch: r.default_branch ?? 'main' };
@@ -79,6 +91,7 @@ export function prSubject(pr: any): FilterSubject {
  * Parse a review command. Mirrors Claude Code:
  *   `review` / `review once` → one review, no subscription
  *   `review always`          → review AND subscribe to push-triggered reviews
+ *   `review stop`            → no more automatic reviews here (see `routeEvent`)
  * The command must start the comment; `once`/`always` must be on the same line.
  */
 export function parseReviewCommand(body: string): { securityOnly: boolean; subscribe: boolean } | null {
@@ -97,14 +110,16 @@ export function routeEvent(eventName: string, payload: any, opts: RouteOpts): Ro
     case 'issues': {
       const issue = payload.issue;
       if (!issue) return { kind: 'none', reason: 'no issue' };
-      const fix = (): Route => ({
-        kind: 'fix',
+      const fix = () => ({
+        kind: 'fix' as const,
         ...bits,
         issueNumber: issue.number,
         issueTitle: issue.title,
         issueBody: issue.body ?? null,
       });
       if (action === 'opened' && opts.autoFix === 'opened') return fix();
+      if (action === 'opened' && opts.autoFix === 'label' && opts.analyzeNewIssues) return { ...fix(), kind: 'analyze' };
+      if (action === 'assigned' && opts.autoFix !== 'off' && opts.assigneeTrigger && isNamed(payload.assignee?.login, [opts.assigneeTrigger])) return fix();
       if (action === 'labeled' && opts.autoFix !== 'off' && payload.label?.name === opts.triggerLabel) return fix();
       return { kind: 'none', reason: `issues.${action} not actionable` };
     }
@@ -160,6 +175,7 @@ export function routeEvent(eventName: string, payload: any, opts: RouteOpts): Ro
         return { kind: 'routine', ...bits, routine: run.name, args: run.args, issueNumber: issue.number };
       }
 
+      if (isPr && /^\/?review[ \t]+stop\b/i.test(body)) return { kind: 'review-stop', ...bits, pullNumber: issue.number };
       const cmd = parseReviewCommand(body);
       if (isPr && cmd) {
         return { kind: 'review', ...bits, pullNumber: issue.number, securityOnly: cmd.securityOnly, subscribe: cmd.subscribe };
@@ -197,7 +213,8 @@ export function routeEvent(eventName: string, payload: any, opts: RouteOpts): Ro
       const behavior = opts.reviewBehavior ?? 'every_push';
       // `review always` on a PR persists as a label, so a stateless service can
       // still honour a per-PR subscription across later pushes.
-      const subscribed = (prSubject(pr).labels ?? []).includes(REVIEW_ALWAYS_LABEL);
+      const labels = prSubject(pr).labels ?? [];
+      const subscribed = labels.includes(REVIEW_ALWAYS_LABEL);
       const wantsReview =
         (opts.autoReview === 'always' &&
           ((action === 'opened' && behavior !== 'manual') ||
@@ -205,6 +222,7 @@ export function routeEvent(eventName: string, payload: any, opts: RouteOpts): Ro
             (action === 'synchronize' && behavior === 'every_push'))) ||
         (subscribed && action === 'synchronize');
 
+      if (wantsReview && labels.includes(REVIEW_OFF_LABEL)) return { kind: 'none', reason: 'reviews were stopped here with `review stop`' };
       if (wantsReview || action === 'review_requested') {
         const subject = prSubject(pr);
         if (!matchesAllFilters(filters, subject)) return { kind: 'none', reason: 'filters did not match' };
@@ -250,9 +268,22 @@ export function routeEvent(eventName: string, payload: any, opts: RouteOpts): Ro
           ...bits,
           pullNumber: pr.number,
           question: stripMention(body, opts.mentionHandle) || 'Please address this comment.',
+          // Replies hang off the thread's first comment, never off each other.
+          commentId: payload.comment.in_reply_to_id ?? payload.comment.id,
         };
       }
       return { kind: 'none', reason: 'review comment had no mention' };
+    }
+
+    case 'check_suite':
+    case 'workflow_run': {
+      const run = payload[eventName];
+      if (action !== 'completed' || run?.conclusion !== 'failure') return { kind: 'none', reason: 'CI did not fail' };
+      const listed: any[] = Array.isArray(run.pull_requests) ? run.pull_requests : [];
+      const pulls = listed
+        .map((pr) => ({ pullNumber: pr.number, headBranch: pr.head?.ref ?? run.head_branch ?? '', headSha: pr.head?.sha ?? run.head_sha ?? '' }))
+        .filter((p) => p.headBranch.startsWith(opts.branchPrefix ?? DEFAULT_BRANCH_PREFIX));
+      return pulls.length ? { kind: 'ci', ...bits, pulls } : { kind: 'none', reason: 'CI failed on a branch Forge did not open' };
     }
 
     default:

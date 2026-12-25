@@ -5,7 +5,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { IncomingMessage, type ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
-import { migrate } from '../../src/usage/sqlite.js';
+import { migrate } from '../../src/usage/migrate.js';
 import { serveUsage } from '../../src/usage/api.js';
 import { resolveAsset, hasUi, uiRoot, stampBase } from '../../src/usage/static.js';
 
@@ -115,25 +115,25 @@ describe('serving the dashboard', () => {
 });
 
 describe('stamping the mount path into the shell', () => {
-  const shell = `<script>window.__FORGE_BASE__ = '/__FORGE_BASE__/';</script>
+  const shell = `<meta name="forge-base" content="/__FORGE_BASE__/" />
 <script src="/__FORGE_BASE__/assets/dashboard-abc.js"></script>`;
 
   it('rewrites both the asset paths and the value the app reads', () => {
     const at = stampBase(shell, '/usage');
-    expect(at).toContain("window.__FORGE_BASE__ = '/usage/'");
+    expect(at).toContain('content="/usage/"');
     expect(at).toContain('src="/usage/assets/dashboard-abc.js"');
     expect(at).not.toContain('__FORGE_BASE__/');
   });
 
   it('works at the root, where there is no prefix at all', () => {
     const at = stampBase(shell, '');
-    expect(at).toContain("window.__FORGE_BASE__ = '/'");
+    expect(at).toContain('content="/"');
     expect(at).toContain('src="/assets/dashboard-abc.js"');
   });
 
-  it('does not damage the property name on the left-hand side', () => {
-    // A replacement that is not slash-delimited turns this into `window. =`,
-    // which is a syntax error and a blank page.
-    expect(stampBase(shell, '/usage')).toContain('window.__FORGE_BASE__ =');
+  it('is all the real page needs: nothing in it runs inline, which its policy would refuse', async () => {
+    const page = await fs.readFile(new URL('../../web/dashboard.html', import.meta.url), 'utf8');
+    expect(stampBase(page, '/usage')).toContain('<meta name="forge-base" content="/usage/" />');
+    expect(page).not.toMatch(/<script>|<style|\son\w+=|\sstyle=/);
   });
 });

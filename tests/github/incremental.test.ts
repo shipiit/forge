@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { filesChangedSince, filterDiff, parseReviewedSha, reviewedMarker } from '../../src/github/incremental.js';
+import { filesChangedSince, filterDiff, parseReviewed, reviewedMarker } from '../../src/github/incremental.js';
 import { parseThreads, planThreads } from '../../src/github/threads.js';
 import { routeEvent } from '../../src/github/router.js';
 import type { OctokitLike } from '../../src/github/pr.js';
@@ -10,11 +10,11 @@ const B = 'b'.repeat(40);
 
 describe('the reviewed-commit marker', () => {
   it('round-trips a commit SHA', () => {
-    expect(parseReviewedSha(`review text\n\n${reviewedMarker(A.toUpperCase())}`)).toBe(A);
+    expect(parseReviewed(`review text\n\n${reviewedMarker(A.toUpperCase())}`)?.sha).toBe(A);
   });
 
   it.each(['', 'no marker', '<!-- forge-reviewed-sha: abc -->', null, undefined])('finds nothing in %j', (body) => {
-    expect(parseReviewedSha(body)).toBeUndefined();
+    expect(parseReviewed(body)).toBeUndefined();
   });
 
   it('writes nothing for something that is not a SHA', () => {

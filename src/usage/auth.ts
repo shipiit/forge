@@ -1,12 +1,9 @@
-import { randomBytes, scrypt as scryptCb, timingSafeEqual, createHash } from 'node:crypto';
-import { promisify } from 'node:util';
+import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { pruneAudit } from './audit.js';
+import { createSession, pruneSessions } from './sessions.js';
 
-const scrypt = promisify(scryptCb) as (
-  password: string,
-  salt: Buffer,
-  keylen: number,
-) => Promise<Buffer>;
+export { logout, pruneSessions, SESSION_TTL_MS, verifySession } from './sessions.js';
 
 /**
  * Accounts for the dashboard.
@@ -26,11 +23,24 @@ const scrypt = promisify(scryptCb) as (
  * as its SHA-256, so a stolen database cannot be replayed as a login.
  */
 
-/** Cost parameters. N=16384 is ~50ms per hash, which is the point. */
 const KEYLEN = 64;
 
-/** How long a session lasts without being used again. */
-export const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+interface Cost {
+  N: number;
+  r: number;
+  p: number;
+}
+
+/** OWASP's scrypt setting for 32 MB of memory. */
+const COST: Cost = { N: 32_768, r: 8, p: 3 };
+/** What a hash that does not say was made with: node's defaults. */
+const OLD_COST: Cost = { N: 16_384, r: 8, p: 1 };
+
+function derive(password: string, salt: Buffer, length: number, cost: Cost): Promise<Buffer> {
+  return new Promise((done, fail) => {
+    scrypt(password, salt, length, { ...cost, maxmem: 64 * 1024 * 1024 }, (err, key) => (err ? fail(err) : done(key)));
+  });
+}
 
 /** Password rules, kept to the one that actually matters: length. */
 export const MIN_PASSWORD_LENGTH = 12;
@@ -41,33 +51,38 @@ export interface DashboardUser {
   lastLogin?: number;
 }
 
+const PREFIX = `scrypt$${COST.N}$${COST.r}$${COST.p}$`;
+
 /**
- * `scrypt$<salt-hex>$<hash-hex>`.
+ * `scrypt$N$r$p$<salt-hex>$<hash-hex>`.
  *
  * The salt is stored beside the hash because it must be: it is not a secret,
  * it exists so two people who chose the same password do not share a hash.
  */
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16);
-  const hash = await scrypt(password, salt, KEYLEN);
-  return `scrypt$${salt.toString('hex')}$${hash.toString('hex')}`;
+  const hash = await derive(password, salt, KEYLEN, COST);
+  return `${PREFIX}${salt.toString('hex')}$${hash.toString('hex')}`;
+}
+
+function parseHash(stored: string): { cost: Cost; salt: Buffer; hash: Buffer } | undefined {
+  const [scheme, ...rest] = stored.split('$');
+  const cost = rest.length === 5 ? { N: Number(rest[0]), r: Number(rest[1]), p: Number(rest[2]) } : OLD_COST;
+  const [salt, hash] = rest.slice(-2);
+  if (scheme !== 'scrypt' || (rest.length !== 2 && rest.length !== 5) || !salt || !hash) return undefined;
+  return { cost, salt: Buffer.from(salt, 'hex'), hash: Buffer.from(hash, 'hex') };
 }
 
 /** Constant-time: a wrong password must not leak how wrong it was. */
 export async function verifyPassword(password: string, stored: string): Promise<boolean> {
-  const [scheme, saltHex, hashHex] = stored.split('$');
-  if (scheme !== 'scrypt' || !saltHex || !hashHex) return false;
+  const known = parseHash(stored);
+  if (!known || known.hash.length === 0) return false;
   try {
-    const expected = Buffer.from(hashHex, 'hex');
-    const actual = await scrypt(password, Buffer.from(saltHex, 'hex'), expected.length);
-    return timingSafeEqual(actual, expected);
+    return timingSafeEqual(await derive(password, known.salt, known.hash.length, known.cost), known.hash);
   } catch {
     return false;
   }
 }
-
-/** A session token is stored as its digest, never in the clear. */
-const digest = (token: string): string => createHash('sha256').update(token).digest('hex');
 
 /** Why a password was refused, or null if it is fine. */
 export function passwordProblem(password: string): string | null {
@@ -134,67 +149,38 @@ export function userCount(db: DatabaseSync): number {
   return row.n;
 }
 
+export function hasUser(db: DatabaseSync, username: string): boolean {
+  return db.prepare('SELECT 1 FROM dashboard_users WHERE username = ?').get(normaliseUsername(username)) !== undefined;
+}
+
+/** Whether this is the account's password. An account that does not exist takes as long to say no. */
+export async function checkPassword(db: DatabaseSync, username: string, password: string): Promise<boolean> {
+  const name = normaliseUsername(username);
+  const stored = db.prepare('SELECT password_hash h FROM dashboard_users WHERE username = ?').get(name)?.h;
+  if (typeof stored !== 'string') {
+    await derive(password, randomBytes(16), KEYLEN, COST);
+    return false;
+  }
+  if (!(await verifyPassword(password, stored))) return false;
+  if (!stored.startsWith(PREFIX)) {
+    // The only moment the password is here to be hashed again at today's cost.
+    db.prepare('UPDATE dashboard_users SET password_hash = ? WHERE username = ?').run(await hashPassword(password), name);
+  }
+  return true;
+}
+
 /**
  * Sign in.
  *
  * Returns a token, or null. Deliberately one `null` for "no such user" and
- * "wrong password" — telling them apart is how somebody enumerates accounts —
- * and an unknown username still costs a hash, so the two take the same time.
+ * "wrong password": telling them apart is how somebody enumerates accounts.
  */
-export async function login(
-  db: DatabaseSync,
-  username: string,
-  password: string,
-  now = Date.now(),
-): Promise<string | null> {
+export async function login(db: DatabaseSync, username: string, password: string, now = Date.now(), userAgent = ''): Promise<string | null> {
+  if (!(await checkPassword(db, username, password))) return null;
   const name = normaliseUsername(username);
-  const row = db.prepare('SELECT password_hash FROM dashboard_users WHERE username = ?').get(name) as
-    | { password_hash: string }
-    | undefined;
-
-  // Hash regardless, against a throwaway, so a missing account returns in the
-  // same time as a wrong password.
-  const stored = row?.password_hash ?? (await hashPassword(randomBytes(16).toString('hex')));
-  const ok = await verifyPassword(password, stored);
-  if (!row || !ok) return null;
-
-  const token = randomBytes(32).toString('hex');
-  db.prepare(
-    'INSERT INTO dashboard_sessions (token_hash, username, created_at, expires_at) VALUES (?, ?, ?, ?)',
-  ).run(digest(token), name, now, now + SESSION_TTL_MS);
+  const token = createSession(db, name, now, userAgent);
   db.prepare('UPDATE dashboard_users SET last_login = ? WHERE username = ?').run(now, name);
   pruneSessions(db, now);
+  pruneAudit(db, now);
   return token;
-}
-
-/**
- * Whose session is this?
- *
- * Sliding expiry: using the dashboard keeps you signed in, walking away signs
- * you out. Returns undefined for anything unknown or expired.
- */
-export function verifySession(db: DatabaseSync, token: string, now = Date.now()): string | undefined {
-  if (!token) return undefined;
-  const row = db
-    .prepare('SELECT username, expires_at FROM dashboard_sessions WHERE token_hash = ?')
-    .get(digest(token)) as { username: string; expires_at: number } | undefined;
-  if (!row) return undefined;
-  if (row.expires_at <= now) {
-    db.prepare('DELETE FROM dashboard_sessions WHERE token_hash = ?').run(digest(token));
-    return undefined;
-  }
-  db.prepare('UPDATE dashboard_sessions SET expires_at = ? WHERE token_hash = ?').run(
-    now + SESSION_TTL_MS,
-    digest(token),
-  );
-  return row.username;
-}
-
-export function logout(db: DatabaseSync, token: string): void {
-  if (token) db.prepare('DELETE FROM dashboard_sessions WHERE token_hash = ?').run(digest(token));
-}
-
-/** Expired sessions are rows nobody will ever read again. */
-export function pruneSessions(db: DatabaseSync, now = Date.now()): number {
-  return db.prepare('DELETE FROM dashboard_sessions WHERE expires_at <= ?').run(now).changes as number;
 }
