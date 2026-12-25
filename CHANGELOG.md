@@ -82,6 +82,8 @@
 - **Breaking: `?token=` in an address is refused.** Send `Authorization: Bearer`, or open the link `forge dashboard` prints.
 
 ### Fixed
+- **An upgrade of the usage database that was cut off, or run by two processes at once, could leave it unable to open.** It
+  now happens completely or not at all.
 - The example workflows review a draft once it is marked ready, and show how to have failing CI fixed. GitHub never
   starts a workflow for a `check_suite` that Actions created, so the workflow builder now offers `workflow_run`.
 - **GitHub Enterprise Server: the App could not work there.** `GHES_HOSTNAME` alone is now enough.

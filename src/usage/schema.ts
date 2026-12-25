@@ -12,10 +12,10 @@
 
 /** Applied on every open. Connection state, not schema. */
 export const PRAGMAS = `
+PRAGMA busy_timeout = 1000;
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
 PRAGMA synchronous = NORMAL;
-PRAGMA busy_timeout = 1000;
 `;
 
 /**

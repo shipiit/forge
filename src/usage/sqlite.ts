@@ -3,7 +3,8 @@ import { promises as fs, mkdirSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import path from 'node:path';
 import { redactSecrets } from '../util/resilience.js';
-import { MIGRATIONS, PRAGMAS, RETENTION_DAYS, SCHEMA_VERSION } from './schema.js';
+import { migrate } from './migrate.js';
+import { PRAGMAS, RETENTION_DAYS } from './schema.js';
 import {
   newId,
   type ArtifactKind,
@@ -285,22 +286,4 @@ export class SQLiteRecorder implements Recorder {
   async close(): Promise<void> {
     this.safe(() => this.db.close());
   }
-}
-
-/**
- * Run whatever migrations this database has not seen.
- *
- * `user_version` is a SQLite-native integer with no table of its own, which
- * makes it the cheapest possible place to keep this.
- */
-export function migrate(db: DatabaseSync): number {
-  const row = db.prepare('PRAGMA user_version').get() as { user_version?: number } | undefined;
-  const at = Number(row?.user_version ?? 0);
-  for (let v = at; v < MIGRATIONS.length; v++) {
-    db.exec(MIGRATIONS[v]!);
-    // Not bindable in a PRAGMA, hence the interpolation — the value is a
-    // loop counter, never user input.
-    db.exec(`PRAGMA user_version = ${v + 1}`);
-  }
-  return SCHEMA_VERSION;
 }

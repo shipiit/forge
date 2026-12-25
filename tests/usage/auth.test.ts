@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { rmSync } from 'node:fs';
-import { migrate } from '../../src/usage/sqlite.js';
+import { migrate } from '../../src/usage/migrate.js';
 import {
   createUser,
   hashPassword,

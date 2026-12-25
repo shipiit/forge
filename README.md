@@ -15,7 +15,7 @@ Multi-provider · Vision-aware · Self-hosted · Original open-source code.
 [![License: MIT](https://img.shields.io/badge/License-MIT-22D3EE.svg)](./LICENSE)
 [![Node](https://img.shields.io/badge/node-%E2%89%A520-339933.svg?logo=node.js&logoColor=white)](https://nodejs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6.svg?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
-[![Tests](https://img.shields.io/badge/tests-2114%20passing-FF8A3D.svg)](#-testing)
+[![Tests](https://img.shields.io/badge/tests-2118%20passing-FF8A3D.svg)](#-testing)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-7C5CFF.svg)](#-contributing)
 
 <br/>
@@ -166,7 +166,7 @@ npm install
 # 3. Build (compiles TypeScript → dist/)
 npm run build
 
-# 4. Verify everything works (2,114 unit and integration tests)
+# 4. Verify everything works (2,118 unit and integration tests)
 npm test
 ```
 
@@ -769,7 +769,7 @@ issue / PR event ─▶ Probot webhook ─▶ clone repo (sandbox)
 ## 🧪 Testing
 
 ```bash
-npm test         # vitest — 2,114 unit and integration tests
+npm test         # vitest — 2,118 unit and integration tests
 npm run typecheck
 ```
 

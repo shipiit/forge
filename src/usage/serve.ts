@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
-import { migrate } from './sqlite.js';
+import { migrate } from './migrate.js';
 import { PRAGMAS } from './schema.js';
 import { serveUsage, type ApiOptions } from './api.js';
 import { userCount } from './auth.js';

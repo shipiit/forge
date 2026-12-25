@@ -5,7 +5,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { IncomingMessage, type ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
-import { migrate } from '../../src/usage/sqlite.js';
+import { migrate } from '../../src/usage/migrate.js';
 import { serveUsage } from '../../src/usage/api.js';
 import { resolveAsset, hasUi, uiRoot, stampBase } from '../../src/usage/static.js';
 
