@@ -129,6 +129,26 @@ describe('run_bash network', () => {
     });
   });
 
+  it.skipIf(process.platform !== 'linux')('does not take a bubblewrap the kernel refuses for isolation', async () => {
+    const realPath = process.env.PATH;
+    const bin = await fs.mkdtemp(path.join(os.tmpdir(), 'forge-bwrap-'));
+    await fs.writeFile(path.join(bin, 'bwrap'), '#!/bin/sh\necho "No permissions to create a new namespace" >&2\nexit 1\n', { mode: 0o755 });
+    process.env.PATH = `${bin}${path.delimiter}${realPath}`;
+    process.env.FORGE_SANDBOX = 'required';
+    vi.resetModules();
+    try {
+      const fresh = await import('../../../src/agent/tools/bash.js');
+      const out = await fresh.runBash.run({ command: fetchOut }, ctx);
+      expect(out[0]).toMatchObject({ isError: true });
+      expect((out[0] as { content: string }).content).toMatch(/cannot isolate commands/);
+    } finally {
+      delete process.env.FORGE_SANDBOX;
+      process.env.PATH = realPath;
+      vi.resetModules();
+      await fs.rm(bin, { recursive: true, force: true });
+    }
+  });
+
   it('does not tell the model the network is blocked on every machine', () => {
     expect(JSON.stringify(runBash.spec)).toMatch(/not every machine can block the network/i);
   });
