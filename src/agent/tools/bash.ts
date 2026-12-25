@@ -21,7 +21,11 @@ const DENY_PATTERNS: RegExp[] = [
   /\bssh\b|\bscp\b/,
   /\b(shutdown|reboot|mkfs|dd)\b/,
   /:\(\)\s*\{.*\};:/, // fork bomb
-  /\bgit\s+push\b/, // pushing is done explicitly by the workspace layer, not the agent
+  // pushing is done explicitly by the workspace layer, not the agent; git's own
+  // options (`-C .`, `-c k=v`, `--no-pager`, `-p`) may sit between `git` and
+  // `push`. The alternatives must not overlap, or `git -C -C -C …` backtracks
+  // exponentially.
+  /\bgit(?:\s+-[Cc]\s+\S+|\s+--[\w-]+(?:=\S+)?|\s+-[pP])*\s+push\b/,
 ];
 
 export interface RunBashOptions {
@@ -42,6 +46,11 @@ export async function runCommand(
   ctx: ToolContext,
   opts: RunBashOptions = {},
 ): Promise<ContentPart[]> {
+  // The shell joins `c""url` back into `curl`, so the patterns see it that way too.
+  const unquoted = command.replace(/["'\\]/g, '');
+  if (DENY_PATTERNS.some((pat) => pat.test(unquoted))) {
+    return refuse(`Command refused by sandbox policy: ${command}`);
+  }
   for (const pat of DENY_PATTERNS) {
     if (pat.test(command)) {
       return refuse(`Command refused by sandbox policy: ${command}`);
@@ -115,7 +124,11 @@ export const runBash: Tool = {
     parameters: {
       type: 'object',
       properties: {
-        command: { type: 'string', description: 'The shell command to run.' },
+        command: {
+          type: 'string',
+          description:
+            'The shell command to run. Do not use the network even if it answers: not every machine can block the network.',
+        },
         timeout_ms: { type: 'number', description: 'Optional timeout in milliseconds.' },
       },
       required: ['command'],

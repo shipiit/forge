@@ -24,7 +24,7 @@ Rules:
 - If, after reading, you have not yet edited any file, your next action MUST be an edit tool call.
 - Prefer edit_file/multi_edit for surgical changes; write_file for new files.
 - If the issue includes screenshots, study them — they often show the bug.
-- Never run destructive or network commands; the sandbox blocks them.`;
+- Never run destructive or network commands.`;
 }
 
 export function analyzeSystemPrompt(): string {
