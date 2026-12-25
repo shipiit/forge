@@ -1,18 +1,18 @@
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
 import { execa } from 'execa';
 import { z } from 'zod';
 import type { ContentPart } from '../../providers/types.js';
+import { detectBackend, isIsolating, launch, sandboxEnv, sandboxHome, sandboxMode, type SandboxBackend } from '../sandbox.js';
 import { type Tool, type ToolContext, textPart } from './types.js';
 
 const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_OUTPUT_CHARS = 30_000;
 
 /**
- * Command substrings that are refused outright. A best-effort guard against
- * obvious destructive and outbound commands, not a boundary: another
- * interpreter (`node -e`, `python3`) gets past it, and the network is NOT
- * disabled. What keeps the server's secrets out of reach is `commandEnv`, not
- * this list. Patterns are matched against the command with its quotes and
- * backslashes removed too, since the shell joins `c""url` back into `curl`.
+ * Command substrings that are refused outright. Matching text contains nothing by
+ * itself — `node -e` can do whatever `curl` does — so the boundary is the sandbox
+ * in agent/sandbox.ts. This gives the model an immediate, readable refusal.
  */
 const DENY_PATTERNS: RegExp[] = [
   /\brm\s+-rf\s+\/(?:\s|$)/, // rm -rf /
@@ -28,30 +28,16 @@ const DENY_PATTERNS: RegExp[] = [
   /\bgit(?:\s+-[Cc]\s+\S+|\s+--[\w-]+(?:=\S+)?|\s+-[pP])*\s+push\b/,
 ];
 
-function refused(command: string): boolean {
-  const unquoted = command.replace(/["'\\]/g, '');
-  return DENY_PATTERNS.some((pat) => pat.test(command) || pat.test(unquoted));
-}
-
-/**
- * The environment a workspace command sees: enough to install and test, none of
- * the server's secrets. The command runs code from the repository (install
- * scripts, its test suite), so it gets an allowlist, never `process.env`.
- */
-export function commandEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  const keep = [
-    'PATH', 'HOME', 'USER', 'SHELL', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL', 'TZ', 'TERM', 'CI',
-    'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS',
-    'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy',
-    'JAVA_HOME', 'GOROOT', 'GOPATH', 'CARGO_HOME', 'RUSTUP_HOME',
-  ];
-  const out: Record<string, string> = { GIT_TERMINAL_PROMPT: '0' };
-  for (const k of keep) if (env[k]) out[k] = env[k]!;
-  return out;
-}
-
 export interface RunBashOptions {
   timeoutMs?: number;
+  /** Let the command reach the network. Only for steps Forge chose, such as installing dependencies. */
+  network?: boolean;
+  /** Overrides the detected isolation; for tests. */
+  backend?: SandboxBackend;
+}
+
+function refuse(content: string): ContentPart[] {
+  return [{ type: 'tool_result', toolCallId: '', content, isError: true }];
 }
 
 /** Core runner reused by `run_bash` and `run_tests`. */
@@ -60,23 +46,41 @@ export async function runCommand(
   ctx: ToolContext,
   opts: RunBashOptions = {},
 ): Promise<ContentPart[]> {
-  if (refused(command)) {
-    return [{ type: 'tool_result', toolCallId: '', content: `Command refused by sandbox policy: ${command}`, isError: true }];
+  // The shell joins `c""url` back into `curl`, so the patterns see it that way too.
+  const unquoted = command.replace(/["'\\]/g, '');
+  if (DENY_PATTERNS.some((pat) => pat.test(unquoted))) {
+    return refuse(`Command refused by sandbox policy: ${command}`);
+  }
+  for (const pat of DENY_PATTERNS) {
+    if (pat.test(command)) {
+      return refuse(`Command refused by sandbox policy: ${command}`);
+    }
   }
 
+  const mode = sandboxMode();
+  const backend = opts.backend ?? (mode === 'off' ? 'none' : await detectBackend());
+  if (mode === 'required' && !isIsolating(backend)) {
+    return refuse('Command refused: FORGE_SANDBOX=required, and this machine cannot isolate commands.');
+  }
+
+  const cwd = await fs.realpath(ctx.cwd);
+  const home = await sandboxHome(ctx.cwd);
+  const env = sandboxEnv(home);
+  const hasGit = await fs.lstat(path.join(cwd, '.git')).then((s) => s.isDirectory(), () => false);
+  const start = await launch(command, { cwd, home, network: opts.network ?? false, hasGit, path: env.PATH ?? '' }, backend);
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
   // Run in its own process group (detached) so we can kill the whole tree on
   // timeout. execa's built-in timeout only signals the shell; a grandchild like
   // `sleep` would survive and keep the output pipe open, hanging the call. We
   // manage the timeout ourselves and SIGKILL the negative pid (the group).
-  const subprocess = execa(command, {
-    cwd: ctx.cwd,
-    shell: true,
+  const subprocess = execa(start.file, start.args, {
+    cwd,
+    ...(start.uid !== undefined ? { uid: start.uid, gid: start.gid } : {}),
     reject: false,
     detached: true,
     maxBuffer: 10 * 1024 * 1024,
-    env: commandEnv(),
+    env: { ...env, ...start.env },
     extendEnv: false,
   });
 
@@ -93,7 +97,7 @@ export async function runCommand(
   try {
     const result = await subprocess;
     if (timedOut) {
-      return [{ type: 'tool_result', toolCallId: '', content: `Command timed out after ${timeoutMs}ms: ${command}`, isError: true }];
+      return refuse(`Command timed out after ${timeoutMs}ms: ${command}`);
     }
     const { stdout, stderr, exitCode } = result;
     let body = [stdout, stderr].filter(Boolean).join('\n');
@@ -103,9 +107,9 @@ export async function runCommand(
     return textPart(`exit_code: ${exitCode}\n${body}`);
   } catch (err) {
     if (timedOut) {
-      return [{ type: 'tool_result', toolCallId: '', content: `Command timed out after ${timeoutMs}ms: ${command}`, isError: true }];
+      return refuse(`Command timed out after ${timeoutMs}ms: ${command}`);
     }
-    return [{ type: 'tool_result', toolCallId: '', content: `Command failed: ${(err as Error).message}`, isError: true }];
+    return refuse(`Command failed: ${(err as Error).message}`);
   } finally {
     clearTimeout(timer);
   }
@@ -115,8 +119,8 @@ export const runBash: Tool = {
   spec: {
     name: 'run_bash',
     description:
-      'Run a shell command in the workspace. Do not run destructive or outbound network ' +
-      'commands; obvious ones are refused. Returns exit code and combined stdout/stderr.',
+      'Run a shell command in the workspace. It gets no credentials, .git is read-only, and it should ' +
+      'expect no network beyond localhost. Returns exit code and combined stdout/stderr.',
     parameters: {
       type: 'object',
       properties: {
