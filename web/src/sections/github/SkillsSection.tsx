@@ -24,7 +24,7 @@ export function SkillsSection() {
       title="Named prompt packs your team controls"
       lead="A skill bundles instructions with a tool allowlist, so a request behaves the same way every time. Forge ships eight; your repository can override any of them, or add its own."
     >
-      <div className="grid gap-px overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.06] sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-px overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.06] sm:grid-cols-2 lg:grid-cols-4">
         {BUILT_INS.map(([name, d]) => (
           <div key={name} className="bg-[rgb(11_11_14)] p-6">
             <code className="text-[13px] font-semibold text-[rgb(var(--syn-keyword))]">{name}</code>

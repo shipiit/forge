@@ -31,7 +31,7 @@ export function TriggersSection() {
       title="Three trigger types, freely combined"
       lead="Attach any combination to the same routine. A digest can run nightly, be fired on demand before a standup, and also run on every merge — without defining it three times."
     >
-      <div className="grid gap-px overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.06] md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-px overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.06] md:grid-cols-3">
         {TRIGGERS.map((e) => (
           <div key={e.t} className="bg-[rgb(11_11_14)] p-7">
             <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5">

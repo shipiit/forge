@@ -34,7 +34,7 @@ export function HubDiagram({ tab }: HubDiagramProps) {
 
   return (
     <div onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}>
-      <div className="relative grid gap-3 lg:h-[470px] lg:grid-cols-[36%_28%_36%] lg:gap-0">
+      <div className="relative grid grid-cols-1 gap-3 lg:h-[470px] lg:grid-cols-[36%_28%_36%] lg:gap-0">
         <svg className="pointer-events-none absolute inset-0 hidden h-full w-full lg:block" viewBox="0 0 1000 500" preserveAspectRatio="none" aria-hidden>
           {nodes.map(({ side }, i) => {
             const d = curve(side, ROW_Y[i % 5]!);

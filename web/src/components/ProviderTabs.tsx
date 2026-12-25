@@ -19,11 +19,23 @@ const PROVIDERS: { id: string; label: string; hint: string; action: string; env:
     label: 'Anthropic',
     hint: 'Prompt caching and extended thinking are both supported here — the cheapest long runs of any provider.',
     action: workflow('anthropic', `    anthropic-api-key: \${{ secrets.ANTHROPIC_API_KEY }}
-    model: claude-sonnet-4-5        # optional`),
+    model: claude-opus-5-6          # optional`),
     env: `LLM_PROVIDER=anthropic
 ANTHROPIC_API_KEY=sk-ant-...
-ANTHROPIC_MODEL=claude-sonnet-4-5   # optional
-FORGE_THINKING_BUDGET=4096          # optional: extended thinking`,
+ANTHROPIC_MODEL=claude-opus-5-6     # optional
+FORGE_EFFORT=high                   # optional: low | medium | high | xhigh | max`,
+  },
+  {
+    id: 'claude-code',
+    label: 'Claude subscription',
+    hint: 'Runs on your own Claude plan through the Claude Code program, with no API key. The token is one person’s, so this is for your own repositories; where a team starts the runs, use an API key.',
+    action: workflow('claude-code', `    claude-code-oauth-token: \${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+    claude-code-version: '2.1.354'  # installed for the run
+    model: opus                     # optional: fable | opus | sonnet | haiku`),
+    env: `# npm install -g @anthropic-ai/claude-code
+# claude setup-token          # prints the token
+CLAUDE_CODE_OAUTH_TOKEN=...   # this alone selects the provider
+FORGE_CLAUDE_CODE_MODEL=opus  # optional`,
   },
   {
     id: 'openai',
@@ -63,7 +75,7 @@ VERTEX_MODEL=gemini-2.5-pro`,
   {
     id: 'bedrock',
     label: 'AWS Bedrock',
-    hint: 'Uses the standard AWS credential chain — OIDC on Actions, an instance role in production. Prompt caching works on Anthropic models here too.',
+    hint: 'Uses the standard AWS credential chain — OIDC on Actions, an instance role in production. Runs gpt-oss and Gemma models.',
     action: `# .github/workflows/forge.yml
 - uses: aws-actions/configure-aws-credentials@v4
   with:
@@ -75,7 +87,7 @@ VERTEX_MODEL=gemini-2.5-pro`,
     provider: bedrock`,
     env: `LLM_PROVIDER=bedrock
 AWS_REGION=us-east-1
-BEDROCK_MODEL_ID=anthropic.claude-3-5-sonnet-20241022-v2:0
+BEDROCK_MODEL_ID=openai.gpt-oss-120b-1:0
 # Credentials come from the standard AWS chain.`,
   },
   {
@@ -134,7 +146,7 @@ export function ProviderTabs() {
     label: p.label,
     hint: p.hint,
     content: (
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Code label=".github/workflows/forge.yml" code={p.action} lang="yaml" />
         <Code label=".env — local & self-hosted" code={p.env} lang="bash" />
       </div>
@@ -148,7 +160,9 @@ export function ProviderTabs() {
         Set <code className="text-[rgb(var(--syn-keyword))]">FORGE_FALLBACK_PROVIDERS=bedrock,openai</code> to keep a
         run alive when the primary provider fails hard, and run{' '}
         <code className="text-[rgb(var(--syn-keyword))]">forge doctor</code> to see exactly what a machine has
-        configured — it prints variable names only, never their values.
+        configured — it prints variable names only, never their values.{' '}
+        <code className="text-[rgb(var(--syn-keyword))]">forge models</code> asks each configured provider which
+        models it offers today, with sizes and prices.
       </p>
     </>
   );

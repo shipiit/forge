@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  CalendarClock, History, LifeBuoy, MessageSquare, RefreshCw, ScanSearch, Search, ShieldAlert, Wrench, type LucideIcon,
+  CalendarClock, GitPullRequestArrow, History, LifeBuoy, MessageSquare, RefreshCw, ScanSearch, Search, ShieldAlert, Wrench, type LucideIcon,
 } from 'lucide-react';
 import { useCycle } from './hooks/useCycle';
 import { CAPABILITIES, type CapabilityIcon } from './lib/capabilities';
@@ -10,7 +10,7 @@ import { ScriptPlayer } from './player/ScriptPlayer';
 
 const ICONS: Record<CapabilityIcon, LucideIcon> = {
   review: Search, fix: Wrench, shield: ShieldAlert, audit: ScanSearch, ci: RefreshCw,
-  mention: MessageSquare, help: LifeBuoy, history: History, routine: CalendarClock,
+  mention: MessageSquare, help: LifeBuoy, history: History, routine: CalendarClock, steward: GitPullRequestArrow,
 };
 
 export function WhatItDoes() {
@@ -41,11 +41,11 @@ export function WhatItDoes() {
           </h2>
           <p className="mt-5 max-w-2xl text-muted">
             Issues, pull requests, failing checks and @mentions — Forge acts on each, and{' '}
-            <span className="text-text">never merges or approves on its own</span>. Pick one to see a run.
+            <span className="text-text">never merges</span>. Pick one to see a run.
           </p>
         </motion.div>
 
-        <motion.div {...rise} className="mt-12 grid gap-px overflow-hidden border border-white/[0.08] bg-white/[0.06] lg:grid-cols-[360px_1fr]">
+        <motion.div {...rise} className="mt-12 grid grid-cols-1 gap-px overflow-hidden border border-white/[0.08] bg-white/[0.06] lg:grid-cols-[360px_1fr]">
           <div role="tablist" aria-orientation="vertical" aria-label="Capabilities" onKeyDown={onKey} className="bg-[rgb(11_11_14)]">
             {CAPABILITIES.map((c, i) => {
               const Icon = ICONS[c.icon];

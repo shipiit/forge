@@ -2,11 +2,15 @@ import { Terminal } from 'lucide-react';
 import { Section } from '../../components/GuideBits';
 
 const COMMANDS: [string, string][] = [
-  ['label agent-fix / open issue', 'Posts a detailed analysis — root cause and the proposed fix.'],
+  ['open an issue', 'Posts a detailed analysis: root cause and the proposed fix.'],
+  ['label agent-fix · assign', 'Implements the fix and opens a PR. Assigning works once assignee_trigger names an account.'],
   ['/fix', 'Implements the fix, adds tests, runs them, opens a PR.'],
   ['open a PR (automatic)', 'Code + security review with inline suggestions.'],
   ['/review', 'One review now, without subscribing to future pushes.'],
   ['/review always', 'Reviews now and on every later push to this PR.'],
+  ['/review stop', 'Pushes to this PR no longer start a review.'],
+  ['Re-run, in the Checks tab', 'Repeats that review or scan. With the GitHub App only.'],
+  ['/steward · /steward stop', 'Looks after a pull request: failing CI, review comments, conflicts. Stop ends it.'],
   ['/security', 'Security-only review of the current PR.'],
   ['/secrets', 'Committed credentials and misconfiguration, grouped by rule with every location. No model call.'],
   ['/audit', 'Full-repository security scan, plus live Dependabot CVEs.'],

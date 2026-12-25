@@ -31,7 +31,7 @@ export const SEARCH_INDEX: SearchEntry[] = [
     section: 'Get started',
     title: 'Quick start',
     summary: 'Run it locally with the fake provider — no keys, about two minutes. Then add a real key.',
-    keywords: ['install', 'cli', 'local', 'try', 'fake', 'npm', 'clone', 'forge setup', 'forge doctor'],
+    keywords: ['install', 'cli', 'local', 'try', 'fake', 'npm', 'clone', 'forge setup', 'forge start', 'forge models', 'forge doctor', 'claude token', 'subscription'],
   },
   {
     path: '/github#install',
@@ -51,7 +51,7 @@ export const SEARCH_INDEX: SearchEntry[] = [
     path: '/github#providers',
     section: 'Models',
     title: 'Providers',
-    summary: 'Nine providers behind one contract: Anthropic, OpenAI, Gemini, Vertex, Bedrock, Groq, Together, Ollama, or any compatible endpoint.',
+    summary: 'Ten providers behind one contract: Anthropic, a Claude subscription, OpenAI, Gemini, Vertex, Bedrock, Groq, Together, Ollama, or any compatible endpoint.',
     keywords: ['anthropic', 'openai', 'gemini', 'vertex', 'bedrock', 'groq', 'together', 'ollama', 'api key', 'model', 'fallback'],
   },
   {
@@ -69,6 +69,13 @@ export const SEARCH_INDEX: SearchEntry[] = [
     keywords: ['review', 'pr', 'inline', 'severity', 'nit', 'pre-existing', 'check run', 'review always', 'gate'],
   },
   {
+    path: '/github#proof',
+    section: 'Capabilities',
+    title: 'Findings with proof',
+    summary: 'Quotes checked against the file, a second provider that verifies, and serious findings reproduced by a test.',
+    keywords: ['proof', 'reproduce', 'prove_findings', 'verify_provider', 'verify_model', 'second opinion', 'false positive', 'verifier'],
+  },
+  {
     path: '/github#security',
     section: 'Capabilities',
     title: 'Security review',
@@ -81,6 +88,20 @@ export const SEARCH_INDEX: SearchEntry[] = [
     title: 'Whole-repository audit',
     summary: 'Maps entry points and follows untrusted input to dangerous sinks across the whole codebase.',
     keywords: ['audit', 'scan', 'repository', 'entry points', 'sinks', 'owasp'],
+  },
+  {
+    path: '/github#steward',
+    section: 'Capabilities',
+    title: 'Steward: look after a pull request',
+    summary: 'Fixes failing CI, answers reviews with commits, and resolves conflicts until the pull request is ready.',
+    keywords: ['/steward', 'conflict', 'merge conflict', 'review comments', 'babysit', 'steward_max_pushes'],
+  },
+  {
+    path: '/github#approvals',
+    section: 'Capabilities',
+    title: 'Approval policy and signed commits',
+    summary: 'Say which pull requests may go in without a reader, and have GitHub sign the commits.',
+    keywords: ['approve', 'approvals', 'auto-approve', 'policy', 'signed commits', 'signed_commits', 'verified', 'signature', 'required check'],
   },
   {
     path: '/github#history',
@@ -114,8 +135,15 @@ export const SEARCH_INDEX: SearchEntry[] = [
     path: '/github#skills',
     section: 'Configure',
     title: 'Skills',
-    summary: 'Seven built-in prompt packs with enforced tool allowlists. Override from your repo or the workflow.',
+    summary: 'Eight built-in prompt packs with enforced tool allowlists. Override from your repo or the workflow.',
     keywords: ['skill', 'prompt', 'code-review', 'triage', 'document', 'allowlist', 'custom', 'forge/skills'],
+  },
+  {
+    path: '/github#mcp',
+    section: 'Configure',
+    title: 'MCP tools',
+    summary: 'Let fixes and answers read your tracker and docs through servers you define.',
+    keywords: ['mcp', 'model context protocol', 'linear', 'jira', 'integration', 'FORGE_MCP_SERVERS', 'mcp-servers'],
   },
   {
     path: '/github#config',
@@ -128,7 +156,7 @@ export const SEARCH_INDEX: SearchEntry[] = [
     path: '/github#commands',
     section: 'Configure',
     title: 'Commands',
-    summary: 'Every comment command in one table: /fix, /review, /security, /audit, /run, and skills.',
+    summary: 'Every comment command in one table: /fix, /review, /steward, /security, /audit, /run, and skills.',
     keywords: ['commands', 'slash', '/fix', '/review', '/audit', '/run', '/security', 'reference'],
   },
   {
@@ -153,10 +181,17 @@ export const SEARCH_INDEX: SearchEntry[] = [
     keywords: ['ghes', 'enterprise', 'self-hosted', 'on-prem', 'GHES_HOSTNAME', 'GITHUB_API_URL'],
   },
   {
+    path: '/github#dashboard',
+    section: 'For teams',
+    title: 'Dashboard',
+    summary: 'Runs, findings, deliveries, spend and tools, served by the agent from your own disk.',
+    keywords: ['dashboard', 'usage', 'accounts', 'sign in', 'metrics', 'FORGE_USAGE_DB', 'csv', 'analytics'],
+  },
+  {
     path: '/github#cost',
     section: 'For teams',
     title: 'Cost control',
-    summary: 'Prompt caching, tool allowlists, compaction, and bounded loops — with spend on every comment.',
+    summary: 'Prompt caching, tool allowlists, compaction, and and bounded loops, with what a run cost under its comments if you ask for it.',
     keywords: ['cost', 'price', 'tokens', 'cache', 'caching', 'budget', 'cheap', 'spend', 'billing'],
   },
   {

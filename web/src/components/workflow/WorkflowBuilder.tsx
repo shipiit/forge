@@ -40,7 +40,7 @@ export function WorkflowBuilder() {
   const groupProps = { c, set, invalid };
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,4fr)]">
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,4fr)]">
       <form className="space-y-5" onSubmit={(e) => e.preventDefault()}>
         <FormTabs labels={SECTION_LABELS} invalid={invalidSections} complete={completeSections}>
           <BasicsGroup {...groupProps} onProvider={onProvider} setEnv={setEnv} />

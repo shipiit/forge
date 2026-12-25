@@ -64,7 +64,7 @@ export function OrgSection() {
             label: 'GitHub App — org-wide',
             hint: 'Install once, cover everything. You host the webhook server.',
             content: (
-              <div className="grid gap-6 lg:grid-cols-2">
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
                 <Walkthrough
                   steps={[
                     ['Create the App', 'Contents, Issues, Pull requests, and Checks — all read & write.'],
@@ -95,7 +95,7 @@ FORGE_DISPLAY_HANDLE=@our-bot
             label: 'GitHub Action — per repo',
             hint: 'No server at all. Put the key in an organization secret and the same file drops into every repo unchanged.',
             content: (
-              <div className="grid gap-6 lg:grid-cols-2">
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
                 <Code
                   label="Settings → Secrets → Organization secrets"
                   lang="bash"
@@ -135,7 +135,7 @@ jobs:
             label: 'Enforce standards',
             hint: 'Two files let a repository shape how the agent behaves in it.',
             content: (
-              <div className="grid gap-6 lg:grid-cols-2">
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
                 <Code
                   label="FORGE.md — project context"
                   lang="markdown"

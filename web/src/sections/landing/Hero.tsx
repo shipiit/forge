@@ -9,7 +9,7 @@ export function Hero() {
   return (
     <section className="relative isolate overflow-hidden px-7 pb-20 pt-20">
       <HeroBackdrop />
-      <div className="mx-auto grid max-w-7xl items-center gap-16 lg:grid-cols-[1fr_1fr]">
+      <div className="mx-auto grid grid-cols-1 max-w-7xl items-center gap-16 lg:grid-cols-[1fr_1fr]">
         <motion.div initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7 }}>
           <span className="eyebrow eyebrow-ember">ShipIT Forge / AI code review &amp; security</span>
           <h1 className="display mt-7 text-[clamp(36px,4.3vw,60px)]">
@@ -33,7 +33,8 @@ export function Hero() {
           </h1>
           <p className="mt-6 max-w-md text-[16px] leading-relaxed text-muted">
             Scanners first, then reviewers that read your code, then a second agent that checks every finding against
-            it. What reaches the pull request is what the code bears out — with the fix attached.
+            it. What reaches the pull request is what the code bears out, with the fix attached. Then it can stay until
+            the pull request is ready to merge.
           </p>
           <div className="mt-9 flex flex-wrap items-center gap-3">
             <Link to="/github" className="btn btn-ember">
@@ -45,7 +46,7 @@ export function Hero() {
           </div>
           <p className="mt-6 flex items-center gap-2 text-sm text-muted">
             <span className="h-1.5 w-1.5 rounded-full bg-accentWarm" aria-hidden />
-            Self-hosted · your own key · nine providers ·{' '}
+            Self-hosted · your own key · ten providers ·{' '}
             <a href={GITHUB} target="_blank" rel="noopener noreferrer" className="underline-offset-4 hover:text-text hover:underline">
               open source
             </a>

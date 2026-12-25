@@ -18,7 +18,7 @@ export function DependencyDemo() {
 
   return (
     <section id="supply-chain" className="border-t border-white/[0.07] px-7 py-24">
-      <div className="mx-auto grid max-w-7xl gap-14 lg:grid-cols-[0.85fr_1.15fr]">
+      <div className="mx-auto grid grid-cols-1 max-w-7xl gap-14 lg:grid-cols-[0.85fr_1.15fr]">
         <motion.div {...rise}>
           <span className="eyebrow eyebrow-ember">Supply chain</span>
           <h2 className="display mt-6 text-[clamp(34px,5vw,60px)]">

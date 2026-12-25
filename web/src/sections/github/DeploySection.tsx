@@ -31,7 +31,7 @@ export function DeploySection() {
       title="Where the App runs"
       lead="Only the GitHub App needs a server — the Action runs in your CI. The server holds no state: no database, no queue, no volume. It verifies the webhook signature, works out what the event means, runs the agent in a temp directory, and deletes it."
     >
-      <div className="grid gap-px overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.06] md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-px overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.06] md:grid-cols-3">
         {HOSTS.map(([t, d, href]) => (
           <div key={t} className="bg-[rgb(11_11_14)] p-6">
             <h3 className="text-lg font-semibold">{t}</h3>

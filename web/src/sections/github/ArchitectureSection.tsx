@@ -19,6 +19,8 @@ export function ArchitectureSection() {
     >
       <figure className="overflow-hidden rounded-2xl border border-white/[0.08] bg-white">
         <img
+          width={1536}
+          height={1024}
           src={`${import.meta.env.BASE_URL}architecture.png`}
           alt="End-to-end workflow: issue or pull-request event, Probot webhook, clone repository into a sandbox, run the deterministic scanners with no model call, then the agent loop with its provider layer and sandboxed tools, verify with tests, and merge and deduplicate the findings. Outputs are an opened or updated pull request, an inline pull-request review, and mention replies."
           className="w-full"

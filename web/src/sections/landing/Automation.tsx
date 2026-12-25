@@ -13,7 +13,7 @@ export function Automation() {
           <h2 className="display mt-6 text-[clamp(34px,5vw,60px)]">It keeps working<br /><span className="dim">between your commits.</span></h2>
         </motion.div>
 
-        <motion.div {...rise} className="mt-12 grid gap-px overflow-hidden border border-white/[0.08] bg-white/[0.06] md:grid-cols-2">
+        <motion.div {...rise} className="mt-12 grid grid-cols-1 gap-px overflow-hidden border border-white/[0.08] bg-white/[0.06] md:grid-cols-2">
           <div className="bg-[rgb(11_11_14)] p-8">
             <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5"><History size={18} /></span>
             <h3 className="mt-5 text-xl font-semibold">A documented history of every change</h3>

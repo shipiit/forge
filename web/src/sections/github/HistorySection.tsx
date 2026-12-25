@@ -11,7 +11,7 @@ export function HistorySection() {
       title="A documented history of every change"
       lead="When a PR merges or a commit lands on your default branch, Forge writes one entry describing what changed and why — from that change's diff alone, never a summary of the whole repository. The entry arrives as a pull request you approve."
     >
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div>
           <Code
             label=".github/agent.yml"

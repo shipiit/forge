@@ -6,6 +6,7 @@
  * see 9,00,000 where a colleague sees 900,000.
  */
 const nf = new Intl.NumberFormat('en-US');
+const cents = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export function fmtNum(n: number | string | null | undefined): string {
   const v = Number(n ?? 0);
@@ -19,16 +20,17 @@ export function fmtUsd(n: number | string | null | undefined, precise = false): 
   const v = Number(n ?? 0);
   if (v === 0) return '$0.00';
   if (precise || v < 1) return `$${v.toFixed(v < 0.01 ? 4 : 2)}`;
-  return `$${nf.format(Number(v.toFixed(2)))}`;
+  return `$${cents.format(v)}`;
 }
 
 export function fmtMs(ms: number | string | null | undefined): string {
   const v = Number(ms ?? 0);
   if (!v) return '—';
   if (v < 1000) return `${Math.round(v)}ms`;
-  if (v < 60_000) return `${(v / 1000).toFixed(1)}s`;
-  const m = Math.floor(v / 60_000);
-  return `${m}m ${Math.round((v % 60_000) / 1000)}s`;
+  if (v < 59_950) return `${(v / 1000).toFixed(1)}s`;
+  const s = Math.round(v / 1000);
+  if (s >= 3600) return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+  return `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
 export function fmtPct(n: number, digits = 1): string {
@@ -45,6 +47,18 @@ export function fmtWhen(ts: number | null | undefined): string {
   });
 }
 
+export function fmtTime(ts: number | null | undefined): string {
+  return ts ? new Date(Number(ts)).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace('\u202f', ' ') : '—';
+}
+
+export function fmtBytes(n: number | null | undefined): string {
+  const v = Number(n ?? 0);
+  if (v < 1000) return `${v} B`;
+  const units = ['kB', 'MB', 'GB'];
+  const i = Math.min(units.length - 1, Math.floor(Math.log10(v) / 3) - 1);
+  return `${(v / 1000 ** (i + 1)).toFixed(1)} ${units[i]}`;
+}
+
 export function fmtAgo(ts: number | null | undefined): string {
   if (!ts) return '—';
   const d = Date.now() - Number(ts);
@@ -55,7 +69,7 @@ export function fmtAgo(ts: number | null | undefined): string {
 }
 
 /** Vendor prefixes that appear in fully-qualified model ids. */
-const VENDORS = /^(anthropic|amazon|meta|mistral|cohere|ai21|google|deepseek|qwen|us|eu|apac)\./;
+const VENDORS = /^(anthropic|openai|amazon|meta|mistral|cohere|ai21|google|deepseek|qwen|us|eu|apac)\./;
 
 /**
  * Short model label: the family, not the routing path.
@@ -67,36 +81,3 @@ export function shortModel(model: string): string {
   const last = String(model || '').split('/').pop() ?? '';
   return last.replace(VENDORS, '');
 }
-
-export interface Delta {
-  pct: number;
-  dir: 'up' | 'down' | 'flat';
-}
-
-/**
- * Change against the previous period.
- *
- * Growing from zero has no percentage — "+∞%" is noise, so it reports flat and
- * the caller shows the raw number instead.
- */
-export function delta(now: number, before: number): Delta {
-  if (!before) return { pct: 0, dir: 'flat' };
-  const pct = ((now - before) / before) * 100;
-  if (Math.abs(pct) < 0.5) return { pct: 0, dir: 'flat' };
-  return { pct: Math.abs(pct), dir: pct > 0 ? 'up' : 'down' };
-}
-
-/** The series palette, in the order charts should consume it. */
-/** Eight hues no two of which are the same colour family, so a legend is readable at a glance. */
-export const SERIES = [
-  'rgb(var(--accent))',
-  'rgb(var(--info))',
-  'rgb(var(--teal))',
-  'rgb(var(--series-violet))',
-  'rgb(var(--series-pink))',
-  'rgb(var(--ok))',
-  'rgb(var(--warn))',
-  'rgb(var(--muted))',
-] as const;
-
-export const seriesColor = (i: number): string => SERIES[i % SERIES.length]!;

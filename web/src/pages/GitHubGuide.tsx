@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { GuidePage, type Toc } from '../components/GuidePage';
+import { GuidePage } from '../components/GuidePage';
 import { rise } from '../components/GuideBits';
 import { QuickstartSection } from '../sections/github/QuickstartSection';
 import { InstallSection } from '../sections/github/InstallSection';
@@ -25,32 +25,12 @@ import { DeploySection } from '../sections/github/DeploySection';
 import { GhesSection } from '../sections/github/GhesSection';
 import { CostSection } from '../sections/github/CostSection';
 import { FaqSection } from '../sections/github/FaqSection';
-
-const TOC: Toc = [
-  ['architecture', 'Architecture'],
-  ['quickstart', 'Quick start'],
-  ['install', 'Install as an App'],
-  ['action', 'GitHub Action'],
-  ['providers', 'Providers'],
-  ['fix', 'Fix an issue'],
-  ['review', 'Review a PR'],
-  ['security', 'Security'],
-  ['scanners', 'Scanners'],
-  ['audit', 'Whole-repo audit'],
-  ['history', 'Change history'],
-  ['routines', 'Routines'],
-  ['ci', 'Auto-fix CI'],
-  ['mentions', '@mentions'],
-  ['help', '/help'],
-  ['skills', 'Skills'],
-  ['config', 'Configuration'],
-  ['commands', 'Commands'],
-  ['org', 'Whole-org setup'],
-  ['deploy', 'Hosting'],
-  ['ghes', 'Enterprise Server'],
-  ['cost', 'Cost control'],
-  ['faq', 'FAQ'],
-];
+import { ProofSection } from '../sections/github/ProofSection';
+import { StewardSection } from '../sections/github/StewardSection';
+import { ApprovalsSection } from '../sections/github/ApprovalsSection';
+import { McpSection } from '../sections/github/McpSection';
+import { DashboardSection } from '../sections/github/DashboardSection';
+import { TOC } from '../sections/github/toc';
 
 export function GitHubGuide() {
   return (
@@ -68,20 +48,25 @@ export function GitHubGuide() {
       <ProvidersSection />
       <FixSection />
       <ReviewSection />
+      <ProofSection />
       <SecuritySection />
       <ScannersSection />
       <AuditSection />
+      <StewardSection />
+      <ApprovalsSection />
       <HistorySection />
       <RoutinesSection />
       <CiSection />
       <MentionsSection />
       <HelpSection />
       <SkillsSection />
+      <McpSection />
       <ConfigSection />
       <CommandsSection />
       <OrgSection />
       <DeploySection />
       <GhesSection />
+      <DashboardSection />
       <CostSection />
       <FaqSection />
 

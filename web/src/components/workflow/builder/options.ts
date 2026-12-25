@@ -51,7 +51,7 @@ export const EVENTS = [
   { value: "issue_comment", label: "issue_comment" },
   { value: "pull_request", label: "pull_request" },
   { value: "pull_request_review_comment", label: "review_comment" },
-  { value: "check_suite", label: "check_suite" },
+  { value: "workflow_run", label: "workflow_run (CI failed)" },
   { value: "release", label: "release" },
 ];
 

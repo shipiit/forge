@@ -5,7 +5,7 @@ import type { ScriptLine } from '../player/ScriptPlayer';
  * describes behaviour the handlers implement; numbers are illustrative.
  */
 
-export type CapabilityIcon = 'fix' | 'review' | 'shield' | 'audit' | 'ci' | 'mention' | 'history' | 'routine' | 'help';
+export type CapabilityIcon = 'fix' | 'review' | 'shield' | 'audit' | 'ci' | 'mention' | 'history' | 'routine' | 'help' | 'steward';
 
 export interface Capability {
   id: string;
@@ -74,6 +74,21 @@ export const CAPABILITIES: Capability[] = [
       { kind: 'step', text: 'scanners over every tracked file' },
       { kind: 'step', text: 'agent: following request data to sql, shell, fetch, file paths' },
       { kind: 'result', text: 'report: 2 high, 5 medium, grouped by rule with every location' },
+    ],
+  },
+  {
+    id: 'steward',
+    icon: 'steward',
+    title: 'Look after a pull request',
+    trigger: '/steward',
+    summary: 'Fixes failing CI, answers reviews with commits, and resolves conflicts until the pull request is ready to merge.',
+    run: [
+      { kind: 'trigger', text: '/steward on #214' },
+      { kind: 'step', text: 'CI failed: read the log, fixed the type error, pushed' },
+      { kind: 'step', text: 'review by a maintainer: 2 comments, 1 commit, 2 replies' },
+      { kind: 'step', text: 'main moved: 1 conflict resolved, tests passed' },
+      { kind: 'note', text: 'one comment disputed, with the reason in its thread' },
+      { kind: 'result', text: 'ready to merge. The button is yours' },
     ],
   },
   {

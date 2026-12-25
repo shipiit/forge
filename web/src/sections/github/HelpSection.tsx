@@ -10,7 +10,7 @@ export function HelpSection() {
       title='Ask "how do I…?" and get steps, not a guess'
       lead="Comment /help with a question in any issue or pull request. It reads this repository — the scripts, the config, the defaults — and answers with the steps for this project, not the ones that are usually true of projects like it."
     >
-      <div className="grid gap-6 lg:grid-cols-[1fr_460px]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_460px]">
         <div>
           <Triggers
             rows={[

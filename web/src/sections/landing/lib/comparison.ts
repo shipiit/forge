@@ -29,7 +29,7 @@ export const PRODUCTS = [
 export const COMPARISON: ComparisonRow[] = [
   {
     feature: 'Separate verification before posting',
-    forge: yes('Second agent re-reads every finding'),
+    forge: yes('Second agent re-reads every finding, from another vendor if you choose'),
     claude: yes('Verification step filters false positives'),
     bugbot: yes('Validator model (launch design)'),
   },
@@ -89,7 +89,7 @@ export const COMPARISON: ComparisonRow[] = [
   },
   {
     feature: 'Model choice',
-    forge: yes('Nine providers, with a fallback chain'),
+    forge: yes('Ten providers, with a fallback chain'),
     claude: text('Claude models, chosen by the service'),
     bugbot: unknown,
   },

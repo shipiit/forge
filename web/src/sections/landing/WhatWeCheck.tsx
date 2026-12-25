@@ -16,7 +16,7 @@ export function WhatWeCheck() {
   return (
     <section id="checks" className="border-t border-white/[0.07] px-7 py-24">
       <div className="mx-auto max-w-7xl">
-        <motion.div {...rise} className="grid gap-6 lg:grid-cols-[1fr_auto] lg:items-end">
+        <motion.div {...rise} className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_auto] lg:items-end">
           <div>
             <span className="eyebrow eyebrow-ember">What it checks</span>
             <h2 className="display mt-6 text-[clamp(34px,5vw,60px)]">
@@ -36,7 +36,7 @@ export function WhatWeCheck() {
           </dl>
         </motion.div>
 
-        <div className="mt-12 grid gap-px overflow-hidden border border-white/[0.08] bg-white/[0.06] md:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-12 grid grid-cols-1 gap-px overflow-hidden border border-white/[0.08] bg-white/[0.06] md:grid-cols-2 lg:grid-cols-3">
           {CHECK_GROUPS.map((g, i) => {
             const Icon = ICONS[g.source];
             const free = g.cost === 'free';

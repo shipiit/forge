@@ -24,7 +24,7 @@ const FLOWS: Record<string, Flow> = {
   review: {
     eyebrow: 'For security',
     title: ['The review flow', '— every PR, scanned.'],
-    intro: 'Every PR is reviewed automatically (or on /review and /security). Forge analyzes the diff with a security + code lens, ingests live Dependabot CVEs, and posts inline comments with suggested fixes. It never auto-approves.',
+    intro: 'Every PR is reviewed automatically (or on /review and /security). Forge analyzes the diff with a security + code lens, ingests live Dependabot CVEs, and posts inline comments with suggested fixes. It approves only under a policy your repository writes.',
     steps: [
       { label: 'Triggered', detail: 'A new PR, a new commit, /review, or @mention.', lines: ['event: pull_request.opened (#42)', 'fetching diff + cloning head ref'] },
       { label: 'Security lens', detail: 'CWE/OWASP coverage across the diff with repo context.', lines: ['scan: SSRF, injection, authz, secrets, deser…', '🔴 CWE-918 SSRF · fetcher.js:8'] },

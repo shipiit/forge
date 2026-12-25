@@ -48,7 +48,7 @@ export function SetupSection() {
             label: '1 · Define it',
             hint: 'Routines live in .github/agent.yml, so a change to one goes through review like code.',
             content: (
-              <div className="grid gap-6 lg:grid-cols-2">
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
                 <Code
                   label=".github/agent.yml"
                   lang="yaml"
@@ -110,7 +110,7 @@ jobs:
             label: '3 · Run it',
             hint: 'The same routine, started three different ways.',
             content: (
-              <div className="grid gap-6 lg:grid-cols-[1fr_400px]">
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_400px]">
                 <div>
                   <Code
                     label="from a GitHub comment"

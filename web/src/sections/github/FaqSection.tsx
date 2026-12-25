@@ -3,12 +3,16 @@ import { Section } from '../../components/GuideBits';
 
 const FAQ: [string, string][] = [
   [
+    'Can I use my Claude subscription instead of an API key?',
+    'Yes, on your own repositories. Run claude setup-token in your terminal, then forge setup and choose the first option. The token belongs to you and counts against your plan’s limits, so where other people’s comments and pull requests start the runs, use an API key.',
+  ],
+  [
     'Does it burn tokens 24/7?',
     'No. The server idles for free; the model only runs on a real event. Iterations are capped, and the CI auto-fix loop stops after 2 attempts — an unbounded self-correcting loop is exactly how an agent quietly spends a fortune overnight.',
   ],
   [
     'Does it auto-approve or merge PRs?',
-    'Never. It only comments or requests changes, and it has no merge permission. The review check run always completes as neutral, so it cannot block a merge through branch protection either. Approval is always a human decision.',
+    'It never merges. It approves only if your repository commits an approval policy with mode: approve, and then only small changes by people with write access that its review found nothing in. Without a policy it comments or requests changes, and the review check always completes as neutral.',
   ],
   [
     'Where does my code go?',
@@ -16,7 +20,7 @@ const FAQ: [string, string][] = [
   ],
   [
     'What does a typical run cost?',
-    'A PR review is usually a few cents. Every comment Forge writes carries a footer with the exact tokens used, how many were served from cache, and the estimated spend — so the month-end bill is never a surprise. Prompt caching removes most of the input cost on longer runs.',
+    'A PR review is usually a few cents. Turn on show_cost and every comment carries a footer with the tokens used, how many came from cache, and the estimated spend. The dashboard has the same for every run, and spend_cap_per_run_usd stops a run that costs too much. Prompt caching removes most of the input cost on longer runs.',
   ],
   [
     'How does it avoid reviewing my whole codebase?',
@@ -28,7 +32,7 @@ const FAQ: [string, string][] = [
   ],
   [
     'Can it change code without me noticing?',
-    'No. Every change arrives as a pull request on its own branch. The only exception is a follow-up commit to a PR branch, which you asked for by name with an @mention. It never pushes to your default branch.',
+    'No. Every change arrives as a pull request on its own branch. The exceptions are commits to a pull request you asked it to work on, with an @mention or /steward. It never pushes to your default branch.',
   ],
   [
     'What if my provider has an outage?',

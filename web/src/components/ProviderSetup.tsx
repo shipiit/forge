@@ -27,24 +27,47 @@ const PROVIDERS: Provider[] = [
     key: 'anthropic',
     name: 'Anthropic',
     badge: 'anthropic',
-    model: 'claude-opus-4-8',
+    model: 'claude-opus-5-6',
     blurb: 'The fastest to set up — just an API key. Claude models are strong at code edits and security review.',
     steps: [
       { t: 'Create an API key', d: <>Open {A('https://console.anthropic.com/settings/keys', 'console.anthropic.com → API Keys')} → <b>Create Key</b>. Copy the <code className="text-white/80">sk-ant-…</code> value (shown once).</> },
       { t: 'Add billing', d: <>Add a payment method under <b>Plans &amp; Billing</b> so requests aren’t rejected with a quota error.</> },
-      { t: 'Give the key to Forge', d: <>Run <code className="text-white/80">node dist/cli.js setup</code> and paste it, or set the env vars below.</> },
+      { t: 'Give the key to Forge', d: <>Run <code className="text-white/80">forge setup</code> and paste it, or set the env vars below.</> },
     ],
     env: `LLM_PROVIDER=anthropic
 ANTHROPIC_API_KEY=sk-ant-xxxxxxxx
-ANTHROPIC_MODEL=claude-opus-4-8   # optional`,
+ANTHROPIC_MODEL=claude-opus-5-6   # optional`,
     cli: `export ANTHROPIC_API_KEY=sk-ant-...
-node dist/cli.js fix --repo . --task "fix the failing test" --provider anthropic`,
+forge fix --repo . --task "fix the failing test" --provider anthropic`,
     action: `# repo/org secret: ANTHROPIC_API_KEY
 with:  { provider: anthropic }
 env:   { ANTHROPIC_API_KEY: \${{ secrets.ANTHROPIC_API_KEY }} }`,
     app: `# on the server
 LLM_PROVIDER=anthropic
 ANTHROPIC_API_KEY=sk-ant-...`,
+  },
+  {
+    key: 'claude-code',
+    name: 'Claude subscription',
+    badge: 'claude-code',
+    model: 'claude-opus-5-6',
+    blurb: 'No API key: Forge runs the Claude Code program with a token from your own Claude plan. For your own repositories. Where other people start the runs, use an Anthropic API key.',
+    steps: [
+      { t: 'Install Claude Code', d: <>On the machine that runs Forge: <code className="text-white/80">npm install -g @anthropic-ai/claude-code</code>. In GitHub Actions, Forge installs the release you name.</> },
+      { t: 'Make a token', d: <>Run <code className="text-white/80">claude setup-token</code> in your own terminal and approve it in the browser.</> },
+      { t: 'Give it to Forge', d: <>Run <code className="text-white/80">forge setup</code> and choose the first option. It asks Claude one question to check that everything works.</> },
+    ],
+    env: `CLAUDE_CODE_OAUTH_TOKEN=...   # this alone selects the provider
+FORGE_CLAUDE_CODE_MODEL=opus  # optional: fable | opus | sonnet | haiku`,
+    cli: `forge setup
+forge fix --repo . --task "fix the failing test"`,
+    action: `# gh secret set CLAUDE_CODE_OAUTH_TOKEN
+with:
+  provider: claude-code
+  claude-code-oauth-token: \${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+  claude-code-version: '2.1.354'`,
+    app: `# on the server, next to an installed claude
+CLAUDE_CODE_OAUTH_TOKEN=...`,
   },
   {
     key: 'openai',
@@ -61,7 +84,7 @@ ANTHROPIC_API_KEY=sk-ant-...`,
 OPENAI_API_KEY=sk-xxxxxxxx
 OPENAI_MODEL=gpt-4o   # optional`,
     cli: `export OPENAI_API_KEY=sk-...
-node dist/cli.js fix --repo . --task "fix the failing test" --provider openai`,
+forge fix --repo . --task "fix the failing test" --provider openai`,
     action: `# repo/org secret: OPENAI_API_KEY
 with:  { provider: openai }
 env:   { OPENAI_API_KEY: \${{ secrets.OPENAI_API_KEY }} }`,
@@ -79,16 +102,16 @@ OPENAI_API_KEY=sk-...`,
       { t: 'Enable the Vertex AI API', d: <>Pick or create a GCP project, then enable {A('https://console.cloud.google.com/apis/library/aiplatform.googleapis.com', 'the Vertex AI API')}.</> },
       { t: 'Create a service account', d: <>{A('https://console.cloud.google.com/iam-admin/serviceaccounts', 'IAM &amp; Admin → Service Accounts')} → <b>Create</b> → grant the role <code className="text-white/80">Vertex AI User</code> (<code className="text-white/80">roles/aiplatform.user</code>).</> },
       { t: 'Download a JSON key', d: <>On the service account → <b>Keys → Add key → JSON</b>. Keep the file private — never commit it.</> },
-      { t: 'Give it to Forge', d: <>Run <code className="text-white/80">node dist/cli.js setup</code> and paste the JSON (saved <code className="text-white/80">chmod 600</code>, gitignored), or point <code className="text-white/80">GOOGLE_APPLICATION_CREDENTIALS</code> at the file.</> },
+      { t: 'Give it to Forge', d: <>Run <code className="text-white/80">forge setup</code> and paste the JSON (saved <code className="text-white/80">chmod 600</code>, gitignored), or point <code className="text-white/80">GOOGLE_APPLICATION_CREDENTIALS</code> at the file.</> },
     ],
     env: `LLM_PROVIDER=vertex
 VERTEX_PROJECT=your-gcp-project
 VERTEX_LOCATION=us-central1
 VERTEX_MODEL=gemini-2.5-pro
 GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json`,
-    cli: `node dist/cli.js setup            # paste the JSON, or:
+    cli: `forge setup            # paste the JSON, or:
 export GOOGLE_APPLICATION_CREDENTIALS=/path/to/sa.json
-node dist/cli.js fix --repo . --task "..." --provider vertex`,
+forge fix --repo . --task "..." --provider vertex`,
     action: `# secret VERTEX_SA_JSON (paste whole JSON) + var VERTEX_PROJECT
 with:  { provider: vertex }
 env:
@@ -103,30 +126,30 @@ env:
     key: 'bedrock',
     name: 'AWS Bedrock',
     badge: 'bedrock',
-    model: 'anthropic.claude-3-5-sonnet-20241022-v2:0',
-    blurb: 'Run Claude (or other models) through your own AWS account. Auth via IAM keys or an attached role.',
+    model: 'openai.gpt-oss-120b-1:0',
+    blurb: 'Run gpt-oss, Gemma and other models through your own AWS account. Auth via IAM keys or an attached role.',
     steps: [
-      { t: 'Enable model access', d: <>In the AWS console → {A('https://console.aws.amazon.com/bedrock/home#/modelaccess', 'Bedrock → Model access')}, request/enable the model you want (e.g. Anthropic Claude) <b>in your region</b>.</> },
+      { t: 'Enable model access', d: <>In the AWS console → {A('https://console.aws.amazon.com/bedrock/home#/modelaccess', 'Bedrock → Model access')}, request/enable the model you want (e.g. OpenAI gpt-oss) <b>in your region</b>.</> },
       { t: 'Create credentials', d: <>An IAM user or role with the <code className="text-white/80">bedrock:InvokeModel</code> permission. On EC2/ECS/Lambda you can use an attached role instead of keys.</> },
       { t: 'Set the region + model id', d: <>The <code className="text-white/80">BEDROCK_MODEL_ID</code> must exist and be enabled in <code className="text-white/80">AWS_REGION</code>.</> },
     ],
     env: `LLM_PROVIDER=bedrock
 AWS_REGION=us-east-1
-BEDROCK_MODEL_ID=anthropic.claude-3-5-sonnet-20241022-v2:0
+BEDROCK_MODEL_ID=openai.gpt-oss-120b-1:0
 AWS_ACCESS_KEY_ID=AKIA...          # or an attached IAM role
 AWS_SECRET_ACCESS_KEY=...`,
     cli: `export AWS_REGION=us-east-1 AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...
-node dist/cli.js fix --repo . --task "..." --provider bedrock`,
+forge fix --repo . --task "..." --provider bedrock`,
     action: `# secrets AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
 with:  { provider: bedrock }
 env:
   LLM_PROVIDER: bedrock
   AWS_REGION: us-east-1
-  BEDROCK_MODEL_ID: anthropic.claude-3-5-sonnet-20241022-v2:0`,
+  BEDROCK_MODEL_ID: openai.gpt-oss-120b-1:0`,
     app: `# on the server
 LLM_PROVIDER=bedrock
 AWS_REGION=us-east-1
-BEDROCK_MODEL_ID=anthropic.claude-3-5-sonnet-20241022-v2:0
+BEDROCK_MODEL_ID=openai.gpt-oss-120b-1:0
 AWS_ACCESS_KEY_ID=...  AWS_SECRET_ACCESS_KEY=...`,
   },
 ];
@@ -216,7 +239,7 @@ export function ProviderSetup() {
       </AnimatePresence>
 
       <p className="mt-4 text-sm text-muted">
-        🔐 The safest path is <code className="text-white/80">node dist/cli.js setup</code> — it writes a{' '}
+        🔐 The safest path is <code className="text-white/80">forge setup</code> — it writes a{' '}
         <b>gitignored <code className="text-white/80">.env</code> with <code className="text-white/80">chmod 600</code></b>, so your key is never committed.
       </p>
     </div>

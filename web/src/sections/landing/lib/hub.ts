@@ -92,7 +92,7 @@ export const HUB_TABS: HubTab[] = [
       { title: 'Fix pull requests', detail: 'from /fix or a label', icon: 'pr' },
       { title: 'CI fix commits', detail: 'bounded to two tries', icon: 'commit' },
       { title: 'Change history', detail: 'one entry per merge', icon: 'doc' },
-      { title: 'Usage dashboard', detail: 'runs, tokens, findings', icon: 'chart' },
+      { title: 'Usage dashboard', detail: 'runs, findings, tools, spend', icon: 'chart' },
     ],
     caption: 'Nothing merges without you: every change Forge makes arrives as a pull request.',
   },

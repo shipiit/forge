@@ -17,7 +17,7 @@ export function FixSection() {
           ['@shipit-forge fix this', 'Same as /fix, from natural language in a comment.'],
         ]}
       />
-      <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_400px]">
+      <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-[1fr_400px]">
         <Walkthrough
           steps={[
             ['Investigate', 'Reads the issue, its comments, and any screenshots, then searches the codebase to confirm the cause before changing anything.'],

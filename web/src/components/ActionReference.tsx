@@ -16,10 +16,11 @@ const GROUPS: { id: string; label: string; hint: string; inputs: Input[] }[] = [
     label: 'Model',
     hint: 'Which provider answers, and how hard it thinks. Credentials go in the last tab.',
     inputs: [
-      { name: 'provider', value: 'anthropic | openai | gemini | vertex | bedrock | groq | together | ollama | openai-compatible', desc: 'Which provider this run uses.', def: 'anthropic' },
+      { name: 'provider', value: 'anthropic | claude-code | openai | gemini | vertex | bedrock | groq | together | ollama | openai-compatible', desc: 'Which provider this run uses.', def: 'anthropic' },
       { name: 'model', value: 'string', desc: 'Model id for that provider. Falls back to the provider default.' },
       { name: 'fallback-providers', value: 'bedrock,openai', desc: 'Comma-separated chain tried when the primary fails hard. Per call, not sticky — a brief outage never pins the run to a weaker model.' },
       { name: 'prompt-cache', value: '0 | 1', desc: 'Prompt caching. Leave it on unless you are debugging — it is the single biggest cost lever.', def: '1' },
+      { name: 'effort', value: 'low | medium | high | xhigh | max', desc: 'How hard Claude 4.6 and later work on the answer.', def: 'the model’s own' },
       { name: 'thinking-budget', value: 'number', desc: 'Extended-thinking tokens (Anthropic, Gemini). max_tokens is raised automatically to fit.', def: '0' },
     ],
   },
@@ -31,6 +32,13 @@ const GROUPS: { id: string; label: string; hint: string; inputs: Input[] }[] = [
       { name: 'prompt', value: 'multiline string', desc: 'Extra instructions appended to the system prompt. Labelled as taking precedence over the built-in guidance, so it overrides rather than blends.' },
       { name: 'trigger-phrase', value: '@our-bot', desc: 'The mention handle that addresses the agent.', def: '@shipit-forge' },
       { name: 'max-nits', value: 'number', desc: 'Cap low-severity inline review comments. The rest are summarized as a count. -1 disables the cap.', def: '5' },
+      { name: 'label-trigger', value: 'label', desc: 'The label on an issue that starts a fix.', def: 'agent-fix' },
+      { name: 'assignee-trigger', value: 'account', desc: 'Assigning an issue to this account starts a fix. Add `assigned` to the workflow’s issue types.' },
+      { name: 'base-branch', value: 'branch', desc: 'Where fixes start from and what they are opened against.', def: 'the default branch' },
+      { name: 'branch-prefix', value: 'forge/', desc: 'How Forge’s branches begin. It pushes CI fixes to any branch that begins this way, so it has to end in / or -.', def: 'forge/' },
+      { name: 'allowed-bots', value: 'dependabot,renovate', desc: 'Bots whose comments may start a run, by exact name. Without it only people with write access can.' },
+      { name: 'include-comments-by-actor', value: 'alice,bob', desc: 'Only these accounts’ comments reach the model.', def: 'every person' },
+      { name: 'exclude-comments-by-actor', value: 'mallory', desc: 'Comments the model never reads. Wins over the list above.' },
     ],
   },
   {
@@ -64,6 +72,8 @@ const GROUPS: { id: string; label: string; hint: string; inputs: Input[] }[] = [
     inputs: [
       { name: 'github-token', value: '${{ github.token }}', desc: 'Used for API calls and cloning.', def: 'the workflow token' },
       { name: 'anthropic-api-key', value: '${{ secrets.… }}', desc: 'Anthropic API key.' },
+      { name: 'claude-code-oauth-token', value: '${{ secrets.… }}', desc: 'Your own Claude subscription, from `claude setup-token`. For your own repositories; use with provider: claude-code.' },
+      { name: 'claude-code-version', value: '2.1.354', desc: 'The exact Claude Code release Forge installs for the run. Needed with the token above.' },
       { name: 'openai-api-key', value: '${{ secrets.… }}', desc: 'OpenAI API key.' },
       { name: 'gemini-api-key', value: '${{ secrets.… }}', desc: 'Gemini API key.' },
       { name: 'vertex-credentials-json', value: '${{ secrets.… }}', desc: 'Vertex service-account JSON, written to a 0600 file at runtime.' },
@@ -116,7 +126,7 @@ export function ActionReference() {
           label: 'Recipes',
           hint: 'Complete workflows you can copy directly. Each one is a different shape of the same Action.',
           content: (
-            <div className="grid gap-4 lg:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               <Code label="Review only — cheapest useful setup" lang="yaml" code={`on:
   pull_request: { types: [opened, synchronize] }
 
@@ -175,6 +185,15 @@ jobs:
 # Commits made with the default workflow token do NOT
 # trigger other workflows. Commit as an App if you want
 # your CI to run on a fix Forge pushes.`} />
+
+              <Code label="Use what Forge found in a later step" lang="yaml" code={`- uses: shipiit/forge@v2
+  id: forge
+  with:
+    anthropic-api-key: \${{ secrets.ANTHROPIC_API_KEY }}
+
+# result · findings · blocking · pull-request-url · report
+- if: steps.forge.outputs.blocking != '0'
+  run: exit 1`} />
 
               <Code label="Nightly digest" lang="yaml" code={`on:
   schedule: [{ cron: '0 9 * * *' }]

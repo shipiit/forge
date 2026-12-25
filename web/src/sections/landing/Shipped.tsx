@@ -11,7 +11,7 @@ export function Shipped() {
           <p className="mt-4 max-w-xl text-muted">Real comments, reviews, and PRs produced end-to-end on live repositories — fixes, security findings, and verified tests.</p>
         </motion.div>
 
-        <div className="mt-12 grid gap-6 lg:grid-cols-[1.3fr_1fr]">
+        <div className="mt-12 grid grid-cols-1 gap-6 lg:grid-cols-[1.3fr_1fr]">
           <motion.div {...rise} className="panel overflow-hidden !rounded-none">
             <div className="flex items-center gap-2 border-b border-white/[0.08] px-5 py-3 text-sm">
               <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/5">🔨</span>

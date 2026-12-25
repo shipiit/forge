@@ -11,7 +11,7 @@ export function SecuritySection() {
       title="A security lens on every diff"
       lead="Alongside the quality review, Forge hunts for exploitable vulnerabilities: injection, SSRF, broken authorization, hardcoded secrets, unsafe deserialization, path traversal, weak crypto. Each finding carries a CWE, a severity, and a suggested fix."
     >
-      <div className="grid gap-6 lg:grid-cols-[1fr_420px]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_420px]">
         <div>
           <Triggers
             rows={[

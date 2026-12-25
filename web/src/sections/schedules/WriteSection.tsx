@@ -11,7 +11,7 @@ export function WriteSection() {
       title="Routines that change code"
       lead="A routine is read-only unless you say otherwise. Set write: true and it may edit files — but the result always arrives as a pull request on its own branch, never a push to your default branch."
     >
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Code
           label=".github/agent.yml"
           lang="yaml"

@@ -29,6 +29,8 @@ export interface ProviderMeta {
   defaultModel: string;
   /** Extra environment variables this provider needs. */
   extraEnv: ExtraEnv[];
+  /** Lines for `with:` that this provider always needs. */
+  inputs?: string[];
   /** Rendered instead of a secret field when there is no credential input. */
   credentialNote?: string;
   /** Steps that must run before the Forge step. */
@@ -42,8 +44,18 @@ export const PROVIDERS: ProviderMeta[] = [
     hint: 'Prompt caching + extended thinking — cheapest for long runs',
     secretInput: 'anthropic-api-key',
     defaultSecret: 'ANTHROPIC_API_KEY',
-    defaultModel: 'claude-sonnet-4-5',
+    defaultModel: 'claude-opus-5-6',
     extraEnv: [],
+  },
+  {
+    id: 'claude-code',
+    label: 'Claude subscription',
+    hint: 'Your own plan, through Claude Code. For your own repositories: where a team starts the runs, use an API key',
+    secretInput: 'claude-code-oauth-token',
+    defaultSecret: 'CLAUDE_CODE_OAUTH_TOKEN',
+    defaultModel: 'claude-opus-5-6',
+    extraEnv: [],
+    inputs: ["claude-code-version: '2.1.354'"],
   },
   {
     id: 'openai',
@@ -93,7 +105,7 @@ export const PROVIDERS: ProviderMeta[] = [
     hint: 'Standard AWS credential chain — use OIDC, no static keys',
     secretInput: '',
     defaultSecret: '',
-    defaultModel: 'anthropic.claude-3-5-sonnet-20241022-v2:0',
+    defaultModel: 'openai.gpt-oss-120b-1:0',
     credentialNote:
       'Bedrock reads the standard AWS credential chain, so there is no key input. The generated file assumes an OIDC role — add AWS_ROLE_TO_ASSUME as a secret.',
     preSteps: [

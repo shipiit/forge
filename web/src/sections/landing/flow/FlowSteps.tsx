@@ -9,7 +9,7 @@ interface FlowStepsProps {
 
 export function FlowSteps({ active, onPick }: FlowStepsProps) {
   return (
-    <ol className="mt-12 grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+    <ol className="mt-12 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
       {FLOW_STEPS.map((s, i) => {
         const state = i < active ? 'done' : i === active ? 'active' : 'next';
         return (
