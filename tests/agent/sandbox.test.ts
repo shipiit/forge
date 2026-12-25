@@ -183,6 +183,15 @@ describe.skipIf(backend === 'none')(`isolation (${backend})`, () => {
   });
 });
 
+describe.skipIf(backend !== 'setuid')('root that may not change user', () => {
+  it('is not taken for a sandbox, or every command would fail', async () => {
+    const script = "import('./src/agent/sandbox.ts').then(async (m) => console.log(await m.detectBackend()))";
+    const drop = ['--bounding-set=-setuid,-setgid,-chown', '--inh-caps=-setuid,-setgid,-chown'];
+    const { stdout } = await execa('setpriv', [...drop, process.execPath, '--import', 'tsx', '-e', script], { env: { PATH: '/usr/bin:/bin' }, extendEnv: false });
+    expect(stdout).toBe('none');
+  });
+});
+
 describe.skipIf(backend !== 'setuid')('running as another user', () => {
   it('drops every group, so a mounted docker socket stays closed', async () => {
     expect(await run('id -u; id -g; id -G')).toBe('exit_code: 0\n65534\n65534\n65534');

@@ -109,16 +109,18 @@ async function answerReview(deps: HandlerDeps, at: PullAt, task: Extract<Steward
   }
 
   const root = (c: ReviewComment): number => c.replyTo ?? c.id;
+  // Anybody may write in a thread of a public repository. Only this review's comments are a request.
+  const others = [...new Set(asked.map(root))].map((id) => describeThread(threadOf(all, id).filter((c) => !asked.includes(c)))).filter(Boolean);
   const done = await changeBranch(deps, {
     at,
     branch: pr.head.ref,
-    context: await pullContext(deps, at, pr),
+    context: [await pullContext(deps, at, pr), others.length ? `What else was said in the same threads:\n\n${others.join('\n\n')}` : ''].filter(Boolean).join('\n\n'),
     request: () =>
       [
         `@${task.reviewer} reviewed this pull request. For each comment: make the change if it asks for one, answer it if it is a question, and if you ` +
           `think it is wrong, change nothing and say why, pointing at the code. Run the tests after changing anything.`,
         summary ? `The review as a whole says:\n${summary}` : '',
-        ...asked.map((c) => `## Comment ${c.id}\n\n${describeThread(threadOf(all, root(c)))}`),
+        ...asked.map((c) => `## Comment ${c.id}\n\n${describeThread([c])}`),
         askForReplies(asked.map((c) => c.id)),
       ]
         .filter(Boolean)

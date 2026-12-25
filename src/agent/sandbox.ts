@@ -165,6 +165,16 @@ async function works(file: string, args: string[]): Promise<boolean> {
   return (first.timedOut ? await attempt() : first).exitCode === 0;
 }
 
+/** Root in a container whose capabilities were dropped may not. */
+async function canChangeUser(plan: SandboxPlan): Promise<boolean> {
+  try {
+    const { file, args, uid, gid } = await launch('true', plan, 'setuid');
+    return (await execa(file, args, { uid, gid, reject: false, timeout: 10_000, env: sandboxEnv(plan.home), extendEnv: false })).exitCode === 0;
+  } catch {
+    return false;
+  }
+}
+
 async function probe(): Promise<SandboxBackend> {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'forge-probe-')));
   const plan: SandboxPlan = { cwd: dir, home: dir, network: false, hasGit: false, path: process.env.PATH ?? '' };
@@ -174,7 +184,7 @@ async function probe(): Promise<SandboxBackend> {
     }
     if (process.platform !== 'linux') return 'none';
     if (await works('bwrap', bwrapArgs('true', plan))) return 'bwrap';
-    return process.getuid?.() === 0 ? 'setuid' : 'none';
+    return process.getuid?.() === 0 && (await canChangeUser(plan)) ? 'setuid' : 'none';
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }

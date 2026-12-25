@@ -23,6 +23,7 @@
   `FORGE_SANDBOX=required` refuses to run commands without real isolation. `forge doctor` says which one you have.
 - **A command cannot swap `.git` for one of its own** and have Forge run a program from it, nor read the environment of
   Forge's process.
+- **What others write in a review thread is not a request** to the steward: only the reviewer's own comments are.
 - **GitHub tokens are never stored in a checkout**, and what Forge posts has its own credentials removed.
 - **A command can no longer read the token `actions/checkout` leaves in the job's workspace.**
 - `.pem`, `.key` and nested `.env` files stay out of Docker images.
