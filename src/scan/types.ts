@@ -28,12 +28,8 @@ export interface ScanContext {
    * change introduced rather than everything the file already contained.
    */
   base?: string;
-  /**
-   * Fetch a commit into `cwd`, for a base a shallow clone lacks. A clone's
-   * remote carries no credentials, so without this a private repository's base
-   * cannot be fetched. Absent, scanners fall back to `git fetch origin`.
-   */
-  fetch?: (ref: string) => Promise<void>;
+  /** The environment for git commands that talk to the remote; it carries the clone token. */
+  gitEnv?: Record<string, string>;
 }
 
 export interface Scanner {

@@ -68,11 +68,7 @@ export function octokitOptions(host: GitHubHost = resolveHost()): { baseUrl?: st
   return host.isEnterprise ? { baseUrl: host.apiBaseUrl } : {};
 }
 
-/**
- * The clone URL for the active host. It carries no credentials: a URL is
- * written into the clone's .git/config, where anything run in the clone can
- * read it. The token goes to git per command instead (see workspace.ts).
- */
+/** A repository's clone URL on the active host. The token is never part of it: git would save it to disk. */
 export function cloneUrl(owner: string, repo: string, host: GitHubHost = resolveHost()): string {
   return `https://${host.host}/${owner}/${repo}.git`;
 }
