@@ -15,7 +15,7 @@ const put = async (file: string, text: string) => {
 };
 const deps = (testCommand?: string) => ({ ...pullRequest({ chat: () => say('') }).deps, ...(testCommand ? { testCommand } : {}) });
 const committed = async (): Promise<string[]> => {
-  const git = safeGit(gitEnv({ dir }), dir);
+  const git = safeGit(gitEnv(), dir);
   await git.addConfig('user.name', 't');
   await git.addConfig('user.email', 't@x');
   await commitAll({ dir, git, cleanup: async () => {} }, 'm');

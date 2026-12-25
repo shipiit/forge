@@ -72,7 +72,7 @@ export async function collectFiles(cwd: string, only?: Set<string>, limit = 4000
   // though they had been committed, which is both wrong and the fastest way to
   // teach somebody to ignore this scanner.
   try {
-    const { stdout } = await execa('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd, env: gitEnv({ dir: cwd }), extendEnv: false });
+    const { stdout } = await execa('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd, env: gitEnv(), extendEnv: false });
     const tracked = stdout.split('\n').filter(Boolean);
     if (tracked.length) return tracked.slice(0, limit);
   } catch {

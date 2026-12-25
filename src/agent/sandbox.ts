@@ -130,6 +130,9 @@ export function seatbeltProfile(p: SandboxPlan): string {
     '(allow default)',
     '(deny appleevent-send)',
     '(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.coreservices.launchservicesd"))',
+    // Another process of the same user would hand over its environment, Forge's among them.
+    '(deny process-info* (target others))',
+    '(deny sysctl-read (sysctl-name-prefix "kern.procargs"))',
     '(deny file-write*)',
     `(allow file-write* ${under(own)} (subpath "/dev"))`,
     ...(p.hasGit ? [`(deny file-write* ${under([path.join(p.cwd, '.git')])})`] : []),
@@ -156,8 +159,10 @@ function realTmp(): string {
 }
 
 async function works(file: string, args: string[]): Promise<boolean> {
-  const r = await execa(file, args, { reject: false, timeout: 10_000, env: sandboxEnv(os.tmpdir()), extendEnv: false });
-  return r.exitCode === 0;
+  const attempt = () => execa(file, args, { reject: false, timeout: 10_000, env: sandboxEnv(os.tmpdir()), extendEnv: false });
+  const first = await attempt();
+  // A busy machine is no reason to go without isolation for the rest of the process.
+  return (first.timedOut ? await attempt() : first).exitCode === 0;
 }
 
 async function probe(): Promise<SandboxBackend> {
@@ -225,10 +230,17 @@ export async function launch(command: string, plan: SandboxPlan, backend: Sandbo
   if (backend === 'bwrap') return { file: 'bwrap', args: bwrapArgs(command, plan) };
   if (backend === 'seatbelt') return { file: SEATBELT, args: ['-p', seatbeltProfile(plan), ...shell] };
   if (backend === 'setuid') {
-    // Everything but .git changes hands: the command may edit the code, not git's hooks.
-    const owner = `${UNPRIVILEGED}:${UNPRIVILEGED}`;
+    // Everything but .git changes hands: the command may edit the code, not git's hooks. The
+    // folder around it stays Forge's, and sticky, or .git could be swapped for another one.
+    await fs.chown(plan.cwd, 0, UNPRIVILEGED);
+    await fs.chmod(plan.cwd, 0o1770);
     const git = path.join(plan.cwd, '.git');
-    await execa('find', [plan.cwd, plan.home, '-path', git, '-prune', '-o', '-user', '0', '-exec', 'chown', '-h', owner, '{}', '+']);
+    // `-execdir` works from inside each folder, so a process left behind cannot
+    // point a name elsewhere between the search and the change.
+    const giveAway = ['-user', '0', '-execdir', 'chown', '-h', `${UNPRIVILEGED}:${UNPRIVILEGED}`, '{}', '+'];
+    const tools = { env: { PATH: '/usr/sbin:/usr/bin:/sbin:/bin' }, extendEnv: false };
+    await execa('find', [plan.cwd, '-mindepth', '1', '-path', git, '-prune', '-o', ...giveAway], tools);
+    await execa('find', [plan.home, ...giveAway], tools);
     // Git refuses a repository owned by somebody else unless told it is expected.
     const env = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'safe.directory', GIT_CONFIG_VALUE_0: plan.cwd };
     return { file: '/bin/sh', args: ['-c', command], uid: UNPRIVILEGED, gid: UNPRIVILEGED, env };

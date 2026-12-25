@@ -159,6 +159,20 @@ describe.skipIf(backend === 'none')(`isolation (${backend})`, () => {
     }
   });
 
+  it("cannot read the environment of the operator's processes", async () => {
+    const mark = 'zebra-in-another-process';
+    const other = execa(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { env: { MADE_UP: mark }, reject: false });
+    const linux = `cat /proc/${other.pid}/environ`;
+    const mac = `python3 -c "import ctypes;b=ctypes.create_string_buffer(262144);n=ctypes.c_size_t(262144);ctypes.CDLL(None).sysctl((ctypes.c_int*3)(1,49,${other.pid}),3,b,ctypes.byref(n),None,0);print(b.raw.replace(bytes(1),b' ').decode('latin1'))"`;
+    const read = process.platform === 'darwin' ? mac : linux;
+    try {
+      expect((await execa('/bin/sh', ['-c', read])).stdout).toContain(mark);
+      expect(await run(`${read}; echo done`)).not.toContain(mark);
+    } finally {
+      other.kill();
+    }
+  });
+
   it('can use git but cannot change its configuration or plant a hook', async () => {
     await execa('git', ['init', '-q'], { cwd: ws });
     const out = await run('git status --short; echo "status:$?"; git config core.hooksPath x; echo x > .git/hooks/pre-commit; echo done');

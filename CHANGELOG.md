@@ -21,6 +21,8 @@
 - **The agent's commands run isolated**, with an environment that names no credential: bubblewrap on Linux, Seatbelt
   on macOS, otherwise an unprivileged user (this is what the Action's container allows; it cannot block the network).
   `FORGE_SANDBOX=required` refuses to run commands without real isolation. `forge doctor` says which one you have.
+- **A command cannot swap `.git` for one of its own** and have Forge run a program from it, nor read the environment of
+  Forge's process.
 - **GitHub tokens are never stored in a checkout**, and what Forge posts has its own credentials removed.
 - **A command can no longer read the token `actions/checkout` leaves in the job's workspace.**
 - `.pem`, `.key` and nested `.env` files stay out of Docker images.

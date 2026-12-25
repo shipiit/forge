@@ -119,12 +119,12 @@ export const gitHistory: Tool = {
       if (mode === 'blame') {
         if (!rel) throw new Error('blame requires a path.');
         await resolveInside(ctx.cwd, rel);
-        const { stdout } = await execa('git', ['blame', '--date=short', '-L', '1,120', '--', rel], { cwd: ctx.cwd, reject: false, env: gitEnv({ dir: ctx.cwd }), extendEnv: false });
+        const { stdout } = await execa('git', ['blame', '--date=short', '-L', '1,120', '--', rel], { cwd: ctx.cwd, reject: false, env: gitEnv(), extendEnv: false });
         return textPart(stdout.slice(0, 20_000) || '(no blame output)');
       }
       const logArgs = ['log', `-n${limit ?? 15}`, '--pretty=format:%h %ad %an: %s', '--date=short'];
       if (rel) logArgs.push('--', rel);
-      const { stdout } = await execa('git', logArgs, { cwd: ctx.cwd, reject: false, env: gitEnv({ dir: ctx.cwd }), extendEnv: false });
+      const { stdout } = await execa('git', logArgs, { cwd: ctx.cwd, reject: false, env: gitEnv(), extendEnv: false });
       return textPart(stdout || '(no history)');
     } catch (err) {
       return textPart(`git_history failed: ${(err as Error).message}`);

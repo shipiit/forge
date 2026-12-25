@@ -4,7 +4,7 @@ import { gitEnv, safeGit } from './gitSafe.js';
 
 /** Every file git would show as part of the project, tracked or new, ignored ones left out. */
 async function visibleFiles(dir: string): Promise<string[]> {
-  const out = await safeGit(gitEnv({ dir }), dir).raw(['ls-files', '-co', '--exclude-standard', '-z']);
+  const out = await safeGit(gitEnv(), dir).raw(['ls-files', '-co', '--exclude-standard', '-z']);
   return out.split('\0').filter(Boolean);
 }
 

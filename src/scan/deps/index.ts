@@ -29,7 +29,7 @@ const REGISTRY_TARBALL = /^https:\/\/[^/]+\/.*\/-\/[^/]+\.tgz(?:[?#].*)?$/;
 async function baseText(cwd: string, base: string, file: string, remoteEnv?: Record<string, string>): Promise<string | undefined> {
   const has = async () => {
     try {
-      await execa('git', ['cat-file', '-e', `${base}^{commit}`], { cwd, timeout: 15_000, env: gitEnv({ dir: cwd }), extendEnv: false });
+      await execa('git', ['cat-file', '-e', `${base}^{commit}`], { cwd, timeout: 15_000, env: gitEnv(), extendEnv: false });
       return true;
     } catch {
       return false;
@@ -38,14 +38,14 @@ async function baseText(cwd: string, base: string, file: string, remoteEnv?: Rec
   if (!(await has())) {
     // A shallow clone of the head does not have the base commit. Fetch just it.
     try {
-      await execa('git', ['fetch', '--depth=1', '--no-tags', 'origin', base], { cwd, timeout: 30_000, env: remoteEnv ?? gitEnv({ dir: cwd }), extendEnv: false });
+      await execa('git', ['fetch', '--depth=1', '--no-tags', 'origin', base], { cwd, timeout: 30_000, env: remoteEnv ?? gitEnv(), extendEnv: false });
     } catch {
       return undefined;
     }
     if (!(await has())) return undefined;
   }
   try {
-    return (await execa('git', ['show', `${base}:${file}`], { cwd, timeout: 15_000, env: gitEnv({ dir: cwd }), extendEnv: false })).stdout;
+    return (await execa('git', ['show', `${base}:${file}`], { cwd, timeout: 15_000, env: gitEnv(), extendEnv: false })).stdout;
   } catch {
     return '';
   }

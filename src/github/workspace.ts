@@ -47,12 +47,12 @@ export async function cloneRepo(repoRef: RepoRef, token: string, opts: { url?: s
     await fs.rm(dir, { recursive: true, force: true });
   };
   const url = opts.url ?? cloneUrl(repoRef.owner, repoRef.repo);
-  const remoteEnv = gitEnv({ dir, auth: { remote: url, token } });
+  const remoteEnv = gitEnv({ auth: { remote: url, token } });
   try {
     await safeGit(remoteEnv).clone(url, dir, ['--depth', '50', '--branch', repoRef.ref]);
     const remote = safeGit(remoteEnv, dir);
     if (repoRef.pull !== undefined) await checkoutPull(remote, repoRef.pull);
-    const git = safeGit(gitEnv({ dir }), dir);
+    const git = safeGit(gitEnv(), dir);
     await git.addConfig('user.name', process.env.FORGE_DISPLAY_NAME || 'ShipIT Forge');
     await git.addConfig('user.email', process.env.FORGE_GIT_EMAIL || 'forge@users.noreply.github.com');
     return { dir, git, remote, remoteEnv, reseal: await sealGitDir(dir), cleanup };

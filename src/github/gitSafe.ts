@@ -24,8 +24,11 @@ const PASS =
  * The environment for a git command. Settings travel in `GIT_CONFIG_*`, where
  * they outrank the repository's config and never touch the disk or the process
  * list, which is also how the token gets there.
+ *
+ * Nothing here vouches for a directory: where commands run as another user, git's
+ * refusal of a repository that user made is what keeps its config from running.
  */
-export function gitEnv(opts: { dir?: string; auth?: GitAuth } = {}, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+export function gitEnv(opts: { auth?: GitAuth } = {}, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
   const out: Record<string, string> = { GIT_TERMINAL_PROMPT: '0' };
   for (const [name, value] of Object.entries(env)) if (value !== undefined && PASS.test(name)) out[name] = value;
 
@@ -33,8 +36,6 @@ export function gitEnv(opts: { dir?: string; auth?: GitAuth } = {}, env: NodeJS.
     ['core.hooksPath', '/dev/null'],
     ['core.fsmonitor', 'false'],
   ];
-  // A sandbox that runs commands as another user leaves the checkout owned by it.
-  if (opts.dir) config.push(['safe.directory', opts.dir]);
   if (opts.auth && /^https?:/.test(opts.auth.remote)) {
     const basic = Buffer.from(`x-access-token:${opts.auth.token}`).toString('base64');
     config.push([`http.${new URL(opts.auth.remote).origin}/.extraheader`, `AUTHORIZATION: basic ${basic}`]);
