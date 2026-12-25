@@ -3,8 +3,11 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execa } from 'execa';
+import { simpleGit } from 'simple-git';
 import { changedFiles, parseDiffValidLines, parseDiffLineText } from '../../src/github/review.js';
 import { seedChangedFiles } from '../../src/github/flows/context.js';
+import { handlePrReview, type HandlerDeps } from '../../src/github/handlers.js';
+import { FakeLLMClient } from '../../src/providers/fake.js';
 import { runScanners, secretsScanner } from '../../src/scan/index.js';
 
 // A pull request controls the content of its diff, not its headers. An added
@@ -104,5 +107,86 @@ describe('a changed path that leads out of the workspace', () => {
     await fs.writeFile(path.join(ws, 'inside.env'), `AWS_ACCESS_KEY_ID="${fakeKey}"\n`);
     const findings = await runScanners({ cwd: ws, only: new Set(['inside.env']) }, [secretsScanner]);
     expect(findings.map((f) => f.file)).toContain('inside.env');
+  });
+});
+
+// The same attacks through the handler the webhook calls, so that a reader the
+// review really uses cannot lose its guard while a copy of it keeps one.
+describe('a review of a pull request that points outside the workspace', () => {
+  /** Reviews a pull request that writes `lines` to notes.txt and links env.link to `target`. */
+  async function review(lines: string, target?: string, forge: (d: string) => string = (d) => d) {
+    const dir = await fs.mkdtemp(path.join(root, 'pr-'));
+    const run = (...args: string[]) => execa('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: dir });
+    await run('init', '-q', '-b', 'main');
+    await fs.writeFile(path.join(dir, 'notes.txt'), 'first\n');
+    await run('add', '-A');
+    await run('commit', '-qm', 'base');
+    await run('checkout', '-q', '--detach');
+    await fs.writeFile(path.join(dir, 'notes.txt'), `first\n${lines}`);
+    if (target) await fs.symlink(target, path.join(dir, 'env.link'));
+    await run('add', '-A');
+    await run('commit', '-qm', 'pr');
+    const prDiff = forge(`${(await run('diff', 'main', 'HEAD')).stdout}\n`);
+
+    const posted: unknown[] = [];
+    const post = async (p: unknown) => { posted.push(p); return { data: { id: 1, html_url: 'u' } }; };
+    const none = async () => ({ data: [] });
+    const octokit = {
+      rest: {
+        issues: { createComment: post, updateComment: post, listComments: none },
+        pulls: {
+          async get() {
+            return { data: { title: 'PR', body: '', head: { ref: 'x', sha: 'h', repo: { full_name: 'fork/r' } }, base: { ref: 'main', sha: 'b' } } };
+          },
+          createReview: post,
+          list: none,
+        },
+        checks: { create: post, async listForRef() { return { data: { check_runs: [] } }; } },
+        repos: { listCommits: none },
+        dependabot: { listAlertsForRepo: none },
+      },
+      async request() { return { data: prDiff }; },
+    };
+    const done = { text: '[]', toolCalls: [], usage: { inputTokens: 1, outputTokens: 1 }, stopReason: 'end' as const };
+    const client = new FakeLLMClient([done, done]);
+    const workspace = { async clone() { return { dir, git: simpleGit(dir), cleanup: async () => {} }; } };
+    const deps = { octokit, client, token: 't', log: () => {}, workspace, scanners: [secretsScanner] } as unknown as HandlerDeps;
+    await handlePrReview(deps, { owner: 'o', repo: 'r', pullNumber: 5 });
+
+    const prompt = client.requests
+      .flatMap((r) => r.messages)
+      .flatMap((m) => (Array.isArray(m.content) ? m.content : [{ type: 'text' as const, text: String(m.content) }]))
+      .map((c) => (c.type === 'text' ? c.text : ''))
+      .join('\n');
+    expect(prompt).toContain('--- notes.txt ---'); // seeding ran
+    expect(posted).not.toEqual([]);
+    return { prompt, published: JSON.stringify(posted) };
+  }
+
+  const expectNoLeak = (r: { prompt: string; published: string }) => {
+    expect(r.prompt).not.toContain(marker);
+    expect(r.prompt).not.toContain(fakeKey);
+    expect(r.published).not.toContain(fakeKey.slice(0, 12));
+  };
+
+  it('does not read a path spelled by an added line', async () => {
+    expectNoLeak(await review('++ ../outside.env\n++ b/../outside.env\n'));
+  });
+
+  it('does not read a path named by a file header', async () => {
+    const header = 'diff --git a/../outside.env b/../outside.env\n--- a/../outside.env\n+++ b/../outside.env\n@@ -1 +1 @@\n-a\n+b\n';
+    expectNoLeak(await review('second\n', undefined, (d) => d + header));
+  });
+
+  it('does not follow a symlink the pull request adds', async () => {
+    expectNoLeak(await review('second\n', outside));
+  });
+
+  it.runIf(process.platform === 'linux')('does not read the environment of the server', async () => {
+    const up = '../'.repeat(12);
+    const { prompt } = await review(`++ ${up}proc/self/environ\n`, '/proc/self/environ');
+    // Booleans, so that a failure does not print the environment it found.
+    expect(/^--- (?:env\.link|\S*environ) ---$/m.test(prompt)).toBe(false);
+    expect(prompt.includes('\0')).toBe(false);
   });
 });
