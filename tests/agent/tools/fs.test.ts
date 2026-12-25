@@ -77,3 +77,85 @@ describe('fs tools', () => {
     await expect(readFile.run({ path: '../escape.txt' }, ctx)).rejects.toThrow(/escapes the workspace/);
   });
 });
+
+// A checked-out pull request can contain symlinks. A name inside the workspace
+// that points outside it must not let the tools read or write the target.
+describe('fs tools refuse symlinks that leave the workspace', () => {
+  let outside: string;
+  let secret: string;
+
+  beforeEach(async () => {
+    outside = await fs.mkdtemp(path.join(os.tmpdir(), 'forge-outside-'));
+    secret = path.join(outside, 'secret.txt');
+    await fs.writeFile(secret, 'HOST-SECRET');
+  });
+  afterEach(async () => {
+    await fs.rm(outside, { recursive: true, force: true });
+  });
+
+  it('read_file does not read a file outside through a symlink', async () => {
+    await fs.mkdir(path.join(dir, 'docs'));
+    await fs.symlink(secret, path.join(dir, 'docs/notes.md'));
+    await expect(readFile.run({ path: 'docs/notes.md' }, ctx)).rejects.toThrow(/escapes the workspace/);
+  });
+
+  it('read_file does not read through a symlinked directory outside', async () => {
+    await fs.symlink(outside, path.join(dir, 'vendor'));
+    await expect(readFile.run({ path: 'vendor/secret.txt' }, ctx)).rejects.toThrow(/escapes the workspace/);
+  });
+
+  it('read_image does not read a file outside through a symlink', async () => {
+    await fs.symlink(secret, path.join(dir, 'pic.png'));
+    await expect(readImage.run({ path: 'pic.png' }, ctx)).rejects.toThrow(/escapes the workspace/);
+  });
+
+  it('list_dir does not list a directory outside through a symlink', async () => {
+    await fs.symlink(outside, path.join(dir, 'vendor'));
+    await expect(listDir.run({ path: 'vendor' }, ctx)).rejects.toThrow(/escapes the workspace/);
+  });
+
+  it('write_file does not overwrite a file outside through a symlink', async () => {
+    await fs.symlink(secret, path.join(dir, 'out.txt'));
+    await expect(writeFile.run({ path: 'out.txt', content: 'PWNED' }, ctx)).rejects.toThrow(/escapes the workspace/);
+    expect(await fs.readFile(secret, 'utf8')).toBe('HOST-SECRET');
+  });
+
+  it('write_file does not create a file outside through a dangling symlink', async () => {
+    const target = path.join(outside, 'created.txt');
+    await fs.symlink(target, path.join(dir, 'new.txt'));
+    await expect(writeFile.run({ path: 'new.txt', content: 'PWNED' }, ctx)).rejects.toThrow(/escapes the workspace/);
+    await expect(fs.access(target)).rejects.toThrow();
+  });
+
+  it('write_file does not create a new file under a symlinked directory outside', async () => {
+    await fs.symlink(outside, path.join(dir, 'vendor'));
+    await expect(
+      writeFile.run({ path: 'vendor/deep/new.txt', content: 'PWNED' }, ctx),
+    ).rejects.toThrow(/escapes the workspace/);
+    await expect(fs.access(path.join(outside, 'deep'))).rejects.toThrow();
+  });
+
+  it('edit_file does not edit a file outside through a symlink', async () => {
+    await fs.symlink(secret, path.join(dir, 'e.txt'));
+    await expect(
+      editFile.run({ path: 'e.txt', old_string: 'HOST', new_string: 'PWNED' }, ctx),
+    ).rejects.toThrow(/escapes the workspace/);
+    expect(await fs.readFile(secret, 'utf8')).toBe('HOST-SECRET');
+  });
+
+  it('still follows a symlink that stays inside the workspace', async () => {
+    await writeFile.run({ path: 'real.txt', content: 'INSIDE' }, ctx);
+    await fs.symlink(path.join(dir, 'real.txt'), path.join(dir, 'alias.txt'));
+    expect((await readFile.run({ path: 'alias.txt' }, ctx))[0]).toEqual({ type: 'text', text: 'INSIDE' });
+    await writeFile.run({ path: 'alias.txt', content: 'EDITED' }, ctx);
+    expect(await fs.readFile(path.join(dir, 'real.txt'), 'utf8')).toBe('EDITED');
+  });
+
+  it('works when the workspace root itself is reached through a symlink', async () => {
+    const link = path.join(outside, 'ws-link');
+    await fs.symlink(dir, link);
+    const linked: ToolContext = { cwd: link, supportsVision: true };
+    await writeFile.run({ path: 'sub/x.txt', content: 'OK' }, linked);
+    expect((await readFile.run({ path: 'sub/x.txt' }, linked))[0]).toEqual({ type: 'text', text: 'OK' });
+  });
+});

@@ -34,6 +34,21 @@ describe('multi_edit', () => {
     ).rejects.toThrow(/edit #2/);
     expect(await fs.readFile(path.join(dir, 'b.ts'), 'utf8')).toBe('x = 1;\n');
   });
+
+  it('refuses a symlink that points outside the workspace', async () => {
+    const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'forge-adv-outside-'));
+    try {
+      const secret = path.join(outside, 'secret.txt');
+      await fs.writeFile(secret, 'HOST-SECRET');
+      await fs.symlink(secret, path.join(dir, 'c.ts'));
+      await expect(
+        multiEdit.run({ path: 'c.ts', edits: [{ old_string: 'HOST', new_string: 'PWNED' }] }, ctx),
+      ).rejects.toThrow(/escapes the workspace/);
+      expect(await fs.readFile(secret, 'utf8')).toBe('HOST-SECRET');
+    } finally {
+      await fs.rm(outside, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('glob', () => {
