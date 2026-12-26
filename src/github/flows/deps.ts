@@ -13,6 +13,7 @@ import type { OctokitLike } from '../pr.js';
 import type { ReviewFinding } from '../review.js';
 import type { ReviewDepth } from '../verify.js';
 import type { WorkspacePort } from '../workspace.js';
+import type { LiveComment } from './live.js';
 
 /** The verifier re-reads named lines; it needs far fewer turns than finding them did. */
 export const VERIFY_ITER = 15;
@@ -80,6 +81,10 @@ export interface HandlerDeps {
   /** USD this repository, and the whole server, may spend in a calendar month. */
   spendCapPerMonthUsd?: number;
   serverCapPerMonthUsd?: number;
+  /** USD that may be spent on one pull request, over its life. */
+  spendCapPerPullUsd?: number;
+  /** Do part of the work for another pull request than the one it began on, recorded and capped as that one's. */
+  forPull?: (at: { owner: string; repo: string; pullNumber: number }, work: (deps: HandlerDeps) => Promise<void>) => Promise<void>;
   /** How the branches Forge makes begin (default `forge/`). */
   branchPrefix?: string;
   /** Whose comments the model reads. */
@@ -98,6 +103,10 @@ export interface HandlerDeps {
   showCost?: boolean;
   /** Injectable clock, so tests never depend on wall time. */
   now?: () => number;
+  /** Show progress in the comment that says work began. Off unless asked for. */
+  liveProgress?: boolean;
+  /** That comment, while there is one. */
+  live?: LiveComment;
   /** Records what this run did. Absent means nothing is being recorded. */
   run?: RunTracker;
 }

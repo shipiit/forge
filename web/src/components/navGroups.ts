@@ -1,4 +1,5 @@
 import {
+  ArrowLeftRight,
   BadgeCheck,
   Blocks,
   BookOpen,
@@ -72,7 +73,7 @@ export const CAPABILITIES: NavGroup[] = [
       {
         label: "Approval policy",
         to: "/github#approvals",
-        desc: "Say which changes need a person. Signed commits too.",
+        desc: "Say which changes need a person, or two. Signed commits.",
         Icon: BadgeCheck,
       },
       {
@@ -118,6 +119,12 @@ export const SETUP: NavGroup[] = [
         to: "/github#quickstart",
         desc: "Try it locally in two minutes — no key needed.",
         Icon: Rocket,
+      },
+      {
+        label: "Coming from Claude Code",
+        to: "/github#claude-code",
+        desc: "What carries over, and what has another name.",
+        Icon: ArrowLeftRight,
       },
       {
         label: "Install as a GitHub App",

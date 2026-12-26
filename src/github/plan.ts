@@ -15,16 +15,12 @@ import {
   handleReviewStop,
   handleRoutine,
   handleScan,
-  handleStaleApproval,
-  handleSteward,
-  hasApproval,
   type HandlerDeps,
 } from './handlers.js';
 import { REVIEW_CHECK, SCAN_CHECK } from './checkrun.js';
 import type { RoutineArgs } from './flows/routine.js';
 import { readDispatch, ROUTINE_EVENT } from './dispatch.js';
-import { stewardWanted } from './flows/steward.js';
-import { stewardTasks } from './steward.js';
+import { approvalWork, isStewardsOnly, stewardWork } from './planPulls.js';
 import { prSubject, repoBits, routeEvent, type RepoBits, type Route } from './router.js';
 
 /**
@@ -43,6 +39,8 @@ export interface Work {
   writes: boolean;
   /** Calls no model, so a spent budget is no reason to hold it. */
   free?: boolean;
+  /** The open pull request it is about, whose spend cap covers it. */
+  onPull?: number;
   owner: string;
   repo: string;
   issueNumber?: number;
@@ -178,37 +176,6 @@ function scanWork(eventName: string, payload: any, config: ForgeConfig, bits: Re
   return [{ owner: bits.owner, repo: bits.repo, name: 'scan', flow: 'audit', writes: false, free: true, prNumber: pr.number, run: (d) => handleScan(d, args) }];
 }
 
-function stewardWork(eventName: string, payload: any, config: ForgeConfig, bits: RepoBits, mentionHandle: string): Work[] {
-  if (!config.steward) return [];
-  const at = { owner: bits.owner, repo: bits.repo };
-  return stewardTasks(eventName, payload, bits, { mentionHandle, branchPrefix: config.branchPrefix }).map((task) => {
-    const prNumber = task.kind === 'base' ? task.mergedPull : task.pullNumber;
-    const args = { ...at, task, mentionHandle };
-    return {
-      ...at,
-      name: `steward:${task.kind}`,
-      flow: 'steward',
-      writes: true,
-      ...(task.kind === 'stop' ? { free: true } : {}),
-      ...(prNumber ? { prNumber } : {}),
-      wanted: (d) => stewardWanted(d, args),
-      run: (d) => handleSteward(d, args),
-    };
-  });
-}
-
-/**
- * Withdrawing an approval that no longer fits. Apart from the review, because
- * not every push is reviewed, and a review can be skipped, capped or fail.
- */
-function approvalWork(eventName: string, payload: any, config: ForgeConfig, bits: RepoBits): Work[] {
-  const pullNumber: unknown = payload?.pull_request?.number;
-  const moved = payload?.action === 'synchronize' || (payload?.action === 'edited' && payload?.changes?.base);
-  if (config.approvals.mode !== 'approve' || eventName !== 'pull_request' || typeof pullNumber !== 'number' || !moved) return [];
-  const at = { owner: bits.owner, repo: bits.repo, pullNumber };
-  return [{ owner: at.owner, repo: at.repo, name: 'approval', flow: 'review', writes: false, free: true, prNumber: pullNumber, wanted: (d) => hasApproval(d, at), run: (d) => handleStaleApproval(d, at) }];
-}
-
 /** Re-run in the Checks tab. GitHub tells only the App whose check it is. */
 function rerunWork(eventName: string, payload: any, config: ForgeConfig, bits: RepoBits, today: string): Work[] {
   if (payload?.action !== 'rerequested') return [];
@@ -231,6 +198,14 @@ function rerunWork(eventName: string, payload: any, config: ForgeConfig, bits: R
 
 /** Everything one event starts, in order. `reason` says why when it is nothing. */
 export function planWork(eventName: string, payload: any, config: ForgeConfig, opts: PlanOptions): { work: Work[]; reason: string } {
+  const { work, reason } = workFor(eventName, payload, config, opts);
+  // A command in a pull request's conversation arrives as one on an issue.
+  const pull: unknown = payload?.pull_request?.number ?? (payload?.issue?.pull_request ? payload.issue.number : undefined);
+  const about = (w: Work): number | undefined => (w.name === 'steward:base' ? undefined : (w.prNumber ?? (w.issueNumber === pull ? w.issueNumber : undefined)));
+  return { work: work.map((w) => ({ ...w, onPull: about(w) })), reason };
+}
+
+function workFor(eventName: string, payload: any, config: ForgeConfig, opts: PlanOptions): { work: Work[]; reason: string } {
   const bits = repoBits(payload) ?? opts.repository;
   if (!bits) return { work: [], reason: 'no repository in payload' };
 
@@ -254,6 +229,8 @@ export function planWork(eventName: string, payload: any, config: ForgeConfig, o
 
   const mentionHandle = opts.inputs?.triggerPhrase ?? config.triggerPhrase;
   const steward = stewardWork(eventName, payload, config, bits, mentionHandle);
+  // Named so that the steward answers its reviews, and for nothing else.
+  if (eventName === 'pull_request_review' && isStewardsOnly(payload?.sender?.login, config)) return { work: steward, reason: 'a review bot; only the steward answers it' };
   // `@forge /steward` is a command, not a request to change the code.
   if (eventName === 'issue_comment' && steward.length) return { work: steward, reason: '' };
 

@@ -124,8 +124,8 @@ export interface Recorder {
   recordOutput(runId: string, output: OutputRecord): Promise<void>;
   putArtifact(runId: string, kind: ArtifactKind, body: string): Promise<void>;
   endRun(runId: string, outcome: RunOutcome): Promise<void>;
-  /** USD spent by runs that started since `since`, in one repository or in all. Absent when nothing is stored. */
-  spentSince?(since: number, repo?: { owner: string; repo: string }): number;
+  /** USD spent by runs that started since `since`: in all repositories, in one, or on one of its pull requests. Absent when nothing is stored. */
+  spentSince?(since: number, repo?: { owner: string; repo: string; pullNumber?: number }): number;
   close?(): Promise<void>;
 }
 

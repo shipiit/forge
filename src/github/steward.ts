@@ -1,5 +1,5 @@
 import { isBot } from './identity.js';
-import { DEFAULT_BRANCH_PREFIX } from './names.js';
+import { DEFAULT_BRANCH_PREFIX, isNamed, parseNames } from './names.js';
 import type { RepoBits } from './router.js';
 
 /**
@@ -25,10 +25,29 @@ export interface StewardState {
   log: string[];
 }
 
+/** Whose pull requests it looks after without being asked. */
+export interface StewardAuto {
+  /** Those of people with write access, from the start. */
+  people: boolean;
+  /** Those of these bots, once a check fails. */
+  bots: string[];
+}
+
+export const NO_STEWARD_AUTO: StewardAuto = { people: false, bots: [] };
+
+/** Read `steward_auto:` from agent.yml. Anything it does not understand starts nothing. */
+export function parseStewardAuto(raw: unknown): StewardAuto {
+  if (raw === true) return { people: true, bots: [] };
+  if (typeof raw !== 'object' || raw === null) return NO_STEWARD_AUTO;
+  return { people: Reflect.get(raw, 'people') === true, bots: parseNames(Reflect.get(raw, 'bots')) ?? [] };
+}
+
 export type StewardTask =
   | { kind: 'start' | 'stop'; pullNumber: number; by: string }
+  /** A pull request nobody asked about, which the settings may put in its care. */
+  | { kind: 'auto'; pullNumber: number }
   | { kind: 'ci'; pullNumber: number; headBranch: string; headSha: string }
-  | { kind: 'review'; pullNumber: number; reviewId: number; reviewer: string; /** It approves the pull request as it is. */ approves: boolean; body: string }
+  | { kind: 'review'; pullNumber: number; reviewId: number; reviewer: string; /** It approves the pull request as it is. */ approves: boolean; body: string; /** A review bot's, which the settings name. */ isBot?: true }
   /** `mergedPull` is the pull request whose merge moved the branch, when one did. */
   | { kind: 'base'; branch: string; mergedPull?: number };
 
@@ -60,7 +79,12 @@ export function renderSteward(state: StewardState, maxPushes: number, name = 'Sh
   return [what, log.map((l) => `- ${l}`).join('\n'), `${STEWARD_MARKER} ${saved} -->`].filter(Boolean).join('\n\n');
 }
 
+const MAY_START = new Set(['opened', 'reopened', 'ready_for_review', 'synchronize']);
+
 export interface StewardOptions {
+  auto?: StewardAuto;
+  /** Review bots whose findings it answers. */
+  reviewers?: readonly string[];
   branchPrefix?: string;
   mentionHandle: string;
 }
@@ -79,8 +103,9 @@ export function stewardTasks(eventName: string, payload: any, bits: RepoBits, op
     }
     case 'pull_request_review': {
       const { review, pull_request: pr } = payload;
-      if (action !== 'submitted' || !review || pr?.state !== 'open' || isBot({ login: review.user?.login })) return [];
-      return [{ kind: 'review', pullNumber: pr.number, reviewId: review.id, reviewer: String(review.user?.login ?? ''), approves: review.state === 'approved', body: String(review.body ?? '') }];
+      const byBot = isBot({ login: review?.user?.login });
+      if (action !== 'submitted' || !review || pr?.state !== 'open' || (byBot && !isNamed(review.user.login, opts.reviewers ?? []))) return [];
+      return [{ kind: 'review', pullNumber: pr.number, reviewId: review.id, reviewer: String(review.user?.login ?? ''), approves: review.state === 'approved', body: String(review.body ?? ''), ...(byBot ? { isBot: true as const } : {}) }];
     }
     case 'check_suite':
     case 'workflow_run': {
@@ -98,6 +123,11 @@ export function stewardTasks(eventName: string, payload: any, bits: RepoBits, op
     }
     case 'pull_request': {
       const pr = payload.pull_request;
+      // The cheap half of the question. The rest is asked of GitHub, in `mayAdopt`.
+      const isOwn = String(pr?.head?.repo?.full_name ?? '').toLowerCase() === `${bits.owner}/${bits.repo}`.toLowerCase();
+      if (opts.auto?.people && typeof action === 'string' && MAY_START.has(action) && isOwn && !pr.draft && !isBot({ login: pr.user?.login })) {
+        return [{ kind: 'auto', pullNumber: pr.number }];
+      }
       // The App is not subscribed to pushes everywhere, and a merge is the push that matters.
       return action === 'closed' && pr?.merged ? [{ kind: 'base', branch: String(pr.base?.ref ?? bits.defaultBranch), mergedPull: pr.number }] : [];
     }

@@ -1,5 +1,5 @@
-import { parseSteward, renderSteward, STEWARD_MARKER, type StewardState } from '../steward.js';
-import type { PullAt } from './branchWork.js';
+import { parseSteward, renderSteward, STEWARD_LABEL, STEWARD_MARKER, type StewardState } from '../steward.js';
+import { isOwnBranch, type PullAt } from './branchWork.js';
 import { findOwn } from './comments.js';
 import { DISPLAY, type HandlerDeps } from './deps.js';
 
@@ -18,6 +18,21 @@ export async function readSteward(deps: HandlerDeps, at: PullAt): Promise<Stewar
   const own = await findOwn(deps.octokit, { owner: at.owner, repo: at.repo, issueNumber: at.pullNumber }, STEWARD_MARKER);
   const state = parseSteward(own?.body);
   return own?.id !== undefined && state ? { commentId: own.id, state } : undefined;
+}
+
+export type Pull = Awaited<ReturnType<HandlerDeps['octokit']['rest']['pulls']['get']>>['data'];
+
+/** The pull request, or undefined when it is closed or its branch is somebody else's. */
+export async function openPull(deps: HandlerDeps, at: PullAt): Promise<Pull | undefined> {
+  const pr = (await deps.octokit.rest.pulls.get({ owner: at.owner, repo: at.repo, pull_number: at.pullNumber })).data;
+  if (pr.state === 'closed' || !isOwnBranch(at, pr.head.repo?.full_name)) return undefined;
+  return pr;
+}
+
+export async function addLabel(deps: HandlerDeps, at: PullAt): Promise<void> {
+  await deps.octokit.rest.issues
+    .addLabels?.({ owner: at.owner, repo: at.repo, issue_number: at.pullNumber, labels: [STEWARD_LABEL] })
+    .catch(() => deps.log('steward: could not add the label'));
 }
 
 /** Whether the pull request is still open, and somebody still wants Forge to look after it. */

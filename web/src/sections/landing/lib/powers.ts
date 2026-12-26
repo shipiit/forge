@@ -42,9 +42,9 @@ export const POWERS: Power[] = [
     id: 'approve',
     icon: 'approve',
     title: 'An approval policy you write',
-    text: 'Small, low-risk changes from people who could push anyway can pass without a reader. Everything else gets a check that lists why a person is needed.',
+    text: 'Small, low-risk changes from people who could push anyway can pass without a reader. Some folders can ask for two people, and you can add questions of your own. The check lists what is missing.',
     when: 'Off until you write one',
-    setting: 'approvals:\n  mode: check      # or approve\n  max_lines: 200\n  protected: [src/billing/**]',
+    setting: 'approvals:\n  mode: check      # or approve\n  rules:\n    - paths: [src/billing/**]\n      people: 2',
     to: '/github#approvals',
   },
   {

@@ -40,6 +40,13 @@ export async function peopleSaid(deps: Pick<HandlerDeps, 'octokit' | 'commentsFr
   );
 }
 
+/** The same as `findOwn`, but an answer that cannot be had is an error, and not a "no". */
+export async function findOwnOrThrow(octokit: Octokit, t: Thread, marker: string): Promise<ThreadComment | undefined> {
+  const me = await whoAmI(octokit);
+  if (!me) throw new Error('GitHub did not say which account Forge is using');
+  return (await listAll(octokit, t)).filter((c) => c.body?.includes(marker) && isMine(c.user ?? {}, me)).at(-1);
+}
+
 /**
  * The newest comment Forge itself left with this marker.
  *
@@ -48,8 +55,7 @@ export async function peopleSaid(deps: Pick<HandlerDeps, 'octokit' | 'commentsFr
  */
 export async function findOwn(octokit: Octokit, t: Thread, marker: string): Promise<ThreadComment | undefined> {
   try {
-    const me = await whoAmI(octokit);
-    return (await listAll(octokit, t)).filter((c) => c.body?.includes(marker) && isMine(c.user ?? {}, me)).at(-1);
+    return await findOwnOrThrow(octokit, t, marker);
   } catch {
     return undefined;
   }

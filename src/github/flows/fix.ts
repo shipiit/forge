@@ -9,20 +9,27 @@ import { loadRepoInstructions, renderProjectContextBlock } from '../conventions.
 import { DEFAULT_BRANCH_PREFIX } from '../names.js';
 import { composeFixPrBody, openPullRequest } from '../pr.js';
 import { stoppedEarly } from '../verify.js';
-import { realWorkspace, type RepoRef } from '../workspace.js';
+import { realWorkspace } from '../workspace.js';
 import { watch, progress, prompt, inFlight } from './agentRun.js';
 import { installDependencies, runProjectTests } from './checks.js';
 import { peopleSaid } from './comments.js';
 import { DISPLAY, type HandlerDeps } from './deps.js';
 import { limitsFor, allowRun } from './limits.js';
+import { withWorkingComment } from './live.js';
 import { withMcp } from './mcp.js';
 import { costFooter, cleanSummary } from './render.js';
 import { selfReview } from './selfReview.js';
 
-export async function handleIssueFix(
-  deps: HandlerDeps,
-  args: { owner: string; repo: string; defaultBranch: string; issueNumber: number; issueTitle: string; issueBody: string | null },
-): Promise<void> {
+export interface FixArgs {
+  owner: string;
+  repo: string;
+  defaultBranch: string;
+  issueNumber: number;
+  issueTitle: string;
+  issueBody: string | null;
+}
+
+export async function handleIssueFix(deps: HandlerDeps, args: FixArgs): Promise<void> {
   const lockKey = `fix:${args.owner}/${args.repo}#${args.issueNumber}`;
   if (inFlight.has(lockKey)) {
     deps.log(`Duplicate trigger for issue #${args.issueNumber}; already running, skipping.`);
@@ -36,13 +43,8 @@ export async function handleIssueFix(
   }
 }
 
-async function doIssueFix(
-  deps: HandlerDeps,
-  args: { owner: string; repo: string; defaultBranch: string; issueNumber: number; issueTitle: string; issueBody: string | null },
-): Promise<void> {
-  const { octokit, client, token, log } = deps;
-  const wsOps = deps.workspace ?? realWorkspace;
-  const repoRef: RepoRef = { owner: args.owner, repo: args.repo, ref: args.defaultBranch };
+async function doIssueFix(deps: HandlerDeps, args: FixArgs): Promise<void> {
+  const { octokit, log } = deps;
   const branch = `${deps.branchPrefix ?? DEFAULT_BRANCH_PREFIX}issue-${args.issueNumber}`;
 
   if (!(await allowRun(deps, args.owner, args.repo, args.issueNumber))) return;
@@ -61,16 +63,16 @@ async function doIssueFix(
   }
 
   // Acknowledge immediately, then edit THIS comment in place with the result.
-  const ack = await octokit.rest.issues.createComment({
-    owner: args.owner,
-    repo: args.repo,
-    issue_number: args.issueNumber,
-    body: `🛠️ **${DISPLAY}** is working on a fix for #${args.issueNumber} — investigating, editing, running tests, and opening a PR. I'll update this comment when done.`,
-  });
+  const opening = `🛠️ **${DISPLAY}** is working on a fix for #${args.issueNumber} — investigating, editing, running tests, and opening a PR. I'll update this comment when done.`;
+  await withWorkingComment(deps, args, opening, (d, finish) => fixInto(d, args, branch, finish));
+}
 
+async function fixInto(deps: HandlerDeps, args: FixArgs, branch: string, finish: (body: string) => Promise<void>): Promise<void> {
+  const { octokit, client, token, log } = deps;
+  const wsOps = deps.workspace ?? realWorkspace;
   const comments = await peopleSaid(deps, args);
 
-  const ws = await wsOps.clone(repoRef, token);
+  const ws = await wsOps.clone({ owner: args.owner, repo: args.repo, ref: args.defaultBranch }, token);
   try {
     await wsOps.createBranch(ws, branch);
 
@@ -124,12 +126,7 @@ async function doIssueFix(
     const committed = await wsOps.commitAll(ws, `fix: ${args.issueTitle}\n\n${summary}`.slice(0, 2000));
     if (committed) deps.run?.output('commit', { ref: branch, title: `fix: ${args.issueTitle}`.slice(0, 200) });
     if (!committed) {
-      await octokit.rest.issues.updateComment({
-        owner: args.owner,
-        repo: args.repo,
-        comment_id: ack.data.id,
-        body: `### 🤔 ${DISPLAY} — no change made\n\n${summary}`,
-      });
+      await finish(`### 🤔 ${DISPLAY} — no change made\n\n${summary}`);
       return;
     }
 
@@ -164,19 +161,15 @@ async function doIssueFix(
     deps.run?.output('pull_request', { url: pr.url, title: `Fix: ${args.issueTitle}`.slice(0, 250) });
 
     // Update the ack comment in place — root cause + reasoning, files, verification, PR link.
-    await octokit.rest.issues.updateComment({
-      owner: args.owner,
-      repo: args.repo,
-      comment_id: ack.data.id,
-      body:
-        `### 🔧 ${DISPLAY} — fix ready in ${pr.url}\n\n${unfinished}` +
-        `**What I found & changed**\n\n${summary}\n\n` +
-        `**Files changed**\n${filesBlock}\n\n` +
-        `**Verification**\n${verify}\n\n` +
-        `Review and merge ${pr.url} to apply the fix.` +
-        (selfReviewNote ? `\n${selfReviewNote}` : '') +
-        costFooter(totalUsage, client.model, deps.showCost),
-    });
+    await finish(
+      `### 🔧 ${DISPLAY} — fix ready in ${pr.url}\n\n${unfinished}` +
+      `**What I found & changed**\n\n${summary}\n\n` +
+      `**Files changed**\n${filesBlock}\n\n` +
+      `**Verification**\n${verify}\n\n` +
+      `Review and merge ${pr.url} to apply the fix.` +
+      (selfReviewNote ? `\n${selfReviewNote}` : '') +
+      costFooter(totalUsage, client.model, deps.showCost),
+    );
   } finally {
     await ws.cleanup();
   }

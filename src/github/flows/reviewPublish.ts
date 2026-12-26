@@ -50,6 +50,8 @@ export async function publishReview(deps: HandlerDeps, r: FinishedReview): Promi
   const { octokit, client, log } = deps;
   const { args, findings, passes, scope } = r;
   const { incomplete } = passes;
+  // The verdict goes into the comment that shows the progress, and has to be the last word in it.
+  await deps.live?.stop();
 
   // The check run goes first because it is the durable record. GitHub rejects an
   // inline comment on any line outside the diff, and the findings survive here.

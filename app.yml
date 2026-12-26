@@ -19,6 +19,9 @@ default_events:
   - check_suite          # auto-fix CI failures on Forge PRs
   - check_run
   - workflow_run
+  - push                 # notices new conflicts as soon as the base branch moves
+  - release              # release notes
+  - repository_dispatch  # routines started by other systems
 
 default_permissions:
   # Read/write code so it can push fix branches and edit files.
@@ -29,8 +32,8 @@ default_permissions:
   issues: write
   # Read repo metadata (always required).
   metadata: read
-  # Read CI/check results when verifying a fix or auto-fixing CI.
-  checks: read
+  # Read CI results, and post the review, scan and approval checks.
+  checks: write
   # Read commit statuses (legacy status API used by some CI providers).
   statuses: read
   # Read & re-run GitHub Actions workflow runs (CI auto-fix loop).

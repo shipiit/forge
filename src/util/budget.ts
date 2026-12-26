@@ -71,6 +71,6 @@ export function renderBudgetStop(state: BudgetState, model: string): string {
     `$${state.capUsd.toFixed(2)} ceiling on \`${model}\` and stopped before going further, so the ` +
     `work below is incomplete.\n\n` +
     `Raise the cap with \`spend_cap_per_run_usd\` in \`.github/agent.yml\` (or ` +
-    `\`FORGE_SPEND_CAP_RUN\`), narrow the task, or use a cheaper model.`
+    `\`FORGE_SPEND_CAP_RUN\`), or \`spend_cap_per_pull_usd\` where that is the lower one, narrow the task, or use a cheaper model.`
   );
 }

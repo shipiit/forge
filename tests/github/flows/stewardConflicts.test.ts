@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it, expect } from 'vitest';
-import { handleSteward } from '../../../src/github/handlers.js';
+import { handleSteward, type HandlerDeps } from '../../../src/github/handlers.js';
 import { parseSteward, renderSteward } from '../../../src/github/steward.js';
 import { realWorkspace } from '../../../src/github/workspace.js';
 import { mergeRepo, type MergeRepo } from '../../helpers/mergeRepo.js';
@@ -18,7 +18,7 @@ afterEach(() => repo.done());
 const steward = (on = true) => ({ id: 70, login: 'shipit-forge[bot]', body: renderSteward({ on, pushes: 0, log: [] }, 10) });
 
 /** `resolve` is what the model does to the checkout. */
-async function run(resolve: (dir: string, comments: Array<ReturnType<typeof steward>>) => Promise<void>, broken?: number) {
+async function run(resolve: (dir: string, comments: Array<ReturnType<typeof steward>>) => Promise<void>, broken?: number, forPull?: HandlerDeps['forPull']) {
   let dir = '';
   const comments = [steward()];
   const t = pullRequest({
@@ -27,6 +27,7 @@ async function run(resolve: (dir: string, comments: Array<ReturnType<typeof stew
     chat: () => say('Kept both.'),
     deps: {
       sleep: async () => {},
+      ...(forPull ? { forPull } : {}),
       workspace: {
         ...realWorkspace,
         clone: async ({ ref }) => {
@@ -76,6 +77,17 @@ describe('resolving conflicts with the base branch', () => {
     expect(await repo.remoteHead('feature')).toBe(before);
     expect(t.seen.posted[0]).toContain('could not resolve `a.txt`');
     expect(t.state()).toMatchObject({ on: true, pushes: 0 });
+  });
+
+  it('does the work as that pull request, which may have nothing left to spend', async () => {
+    await repo.commit({ 'a.txt': 'theirs\n' }, 'theirs');
+    await repo.push();
+    const before = await repo.remoteHead('feature');
+    const asked: number[] = [];
+    const t = await run(async () => {}, undefined, async (at) => void asked.push(at.pullNumber));
+    expect(asked).toEqual([1]);
+    expect(t.seen.requests).toEqual([]);
+    expect(await repo.remoteHead('feature')).toBe(before);
   });
 
   it('tells the model which files git wrote no markers in', async () => {

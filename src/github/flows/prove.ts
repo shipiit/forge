@@ -6,15 +6,13 @@ import { detectBackend, isIsolating, sandboxMode } from '../../agent/sandbox.js'
 import { runCommand } from '../../agent/tools/bash.js';
 import { readInside, resolveInside } from '../../agent/tools/jail.js';
 import { editToolset } from '../../agent/tools/registry.js';
-import { NO_CAP } from '../../util/budget.js';
-import { estimateCost } from '../../util/cost.js';
 import { provesIt, readReproduction, type Proof } from '../proof.js';
 import type { ReviewFinding } from '../review.js';
 import { isSafeRef, realWorkspace, type Workspace } from '../workspace.js';
 import { pick, progress, prompt, watch } from './agentRun.js';
 import { installDependencies } from './checks.js';
 import type { HandlerDeps } from './deps.js';
-import { limitsFor } from './limits.js';
+import { leftToSpend, limitsFor } from './limits.js';
 import type { PullRequest, ReviewArgs } from './review.js';
 
 /** The most serious findings, and no more: each one is an agent run and two test runs. */
@@ -64,7 +62,7 @@ export async function proveFindings(deps: HandlerDeps, t: Target, findings: Revi
     const ws = await checkout(deps, t, fork);
     try {
       for (const f of [...serious].sort((a, b) => Number(b.severity === 'critical') - Number(a.severity === 'critical')).slice(0, MAX_PROOFS)) {
-        const left = (deps.spendCapPerRunUsd ?? NO_CAP) - spentOn([...t.spent, ...results], deps.client.model);
+        const left = leftToSpend(deps, [...t.spent, ...results]);
         if (left <= 0) break;
         tried++;
         const result = await askForReproduction(deps, ws, f, left);
@@ -84,10 +82,6 @@ export async function proveFindings(deps: HandlerDeps, t: Target, findings: Revi
     return proof ? { ...f, proof } : f;
   });
   return { findings: proven, results, tried, proven: proofs.size };
-}
-
-function spentOn(results: AgentResult[], model: string): number {
-  return results.reduce((sum, r) => sum + estimateCost(r.usage, r.model ?? model).usd, 0);
 }
 
 /** A fresh checkout of the change, ready to run. */

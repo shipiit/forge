@@ -3,13 +3,15 @@ import type { ForgeConfig } from '../config.js';
 import { parseMcpServers } from '../mcp/servers.js';
 import { secondVerifier } from '../providers/verifier.js';
 import { scannersFor } from '../scan/index.js';
-import { createRecorder, tracked, type Recorder } from '../usage/index.js';
-import { parseCap } from '../util/budget.js';
+import { createRecorder, tracked, type Recorder, type RunTracker } from '../usage/index.js';
+import { NO_CAP, parseCap } from '../util/budget.js';
 import { heldByMonthlyCap } from './monthlyCap.js';
+import type { PullAt } from './flows/branchWork.js';
 import type { HandlerDeps } from './handlers.js';
 import { resolveHost } from './host.js';
 import { redactOutgoing } from './outgoing.js';
 import type { Work } from './plan.js';
+import { leftForPull, sayPullCapReached } from './pullCap.js';
 import { signedWorkspace } from './signedCommits.js';
 
 const READ_ONLY = { contents: 'read', issues: 'read', pull_requests: 'read', metadata: 'read' };
@@ -76,11 +78,13 @@ export function handlerDeps(
     historyMode: config.historyMode,
     spendCapPerRunUsd: config.spendCapPerRunUsd,
     spendCapPerMonthUsd: config.spendCapPerMonthUsd,
+    spendCapPerPullUsd: config.spendCapPerPullUsd,
     serverCapPerMonthUsd: parseCap(env.FORGE_SPEND_CAP_MONTH),
     branchPrefix: config.branchPrefix,
     commentsFrom: { include: config.includeCommentsBy, exclude: config.excludeCommentsBy },
     maxRunsPerHour: config.maxRunsPerHour,
     showCost: config.showCost,
+    liveProgress: config.liveProgress,
     findingsToIssues: config.findingsToIssues,
     findingsMinSeverity: config.findingsMinSeverity,
     findingsMaxIssues: config.findingsMaxIssues,
@@ -126,25 +130,38 @@ export async function execute(work: Work[], o: ExecuteOptions): Promise<void> {
         o.log(`${w.name}: nothing to do`);
         continue;
       }
-      const { name: _name, writes: _writes, free, wanted: _wanted, run, ...about } = w;
-      await tracked(
-        {
-          recorder,
-          client: deps.client,
-          meta: {
-            host: resolveHost().host,
-            surface: o.surface,
-            trigger: o.trigger,
-            ...(o.actor ? { actor: o.actor } : {}),
-            ...(o.skill ? { skill: o.skill } : {}),
-            ...about,
+      const { name: _name, writes: _writes, free, onPull, wanted: _wanted, run, ...about } = w;
+      const at = { owner: w.owner, repo: w.repo };
+      const record = (what: typeof about, body: (tracker: RunTracker) => Promise<void>): Promise<void> =>
+        tracked(
+          {
+            recorder,
+            client: deps.client,
+            meta: {
+              host: resolveHost().host,
+              surface: o.surface,
+              trigger: o.trigger,
+              ...(o.actor ? { actor: o.actor } : {}),
+              ...(o.skill ? { skill: o.skill } : {}),
+              ...what,
+            },
           },
-        },
-        async (tracker) => {
-          if (free || !(await heldByMonthlyCap(deps, w, recorder, o.trigger))) return run({ ...deps, run: tracker });
-          tracker.skip('monthly spend cap reached');
-        },
-      );
+          body,
+        );
+      /** Within what is left for that pull request. */
+      const spendOn = async (pull: PullAt, tracker: RunTracker, body: (d: HandlerDeps) => Promise<void>): Promise<void> => {
+        const left = leftForPull(deps, pull, recorder);
+        if (left > 0) return body({ ...deps, run: tracker, spendCapPerRunUsd: Math.min(deps.spendCapPerRunUsd ?? NO_CAP, left) });
+        await sayPullCapReached(deps, pull, o.trigger);
+        tracker.skip('spend cap for the pull request reached');
+      };
+      const forPull: HandlerDeps['forPull'] = (pull, body) => record({ ...at, flow: w.flow, prNumber: pull.pullNumber }, (tracker) => spendOn(pull, tracker, body));
+      await record(about, async (tracker) => {
+        if (free) return run({ ...deps, run: tracker });
+        if (await heldByMonthlyCap(deps, w, recorder, o.trigger)) return tracker.skip('monthly spend cap reached');
+        if (onPull) return spendOn({ ...at, pullNumber: onPull }, tracker, run);
+        return run({ ...deps, run: tracker, forPull });
+      });
     } catch (err) {
       o.log(`${w.name} failed: ${err instanceof Error ? err.message : 'unknown'}`);
       errors.push(err);

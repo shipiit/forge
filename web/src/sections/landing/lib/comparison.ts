@@ -2,7 +2,8 @@
  * Forge beside the two managed reviewers people compare it with.
  *
  * Every cell for another product comes from its public documentation (Claude
- * Code Review docs; Cursor's "Building a better Bugbot"). Where a page says
+ * Code's Code Review, PR Steward and Approvals pages; Cursor's Bugbot docs and
+ * "Building a better Bugbot"). Where a page says
  * nothing, the cell says "Not documented" — never "No". Being wrong about a
  * competitor in public costs more than any row could win.
  */
@@ -43,25 +44,25 @@ export const COMPARISON: ComparisonRow[] = [
     feature: 'Thoroughness levels',
     forge: yes('light · standard · deep'),
     claude: yes('Quick · Standard · Deep'),
-    bugbot: unknown,
+    bugbot: yes('Low · Default · High · Smart, on usage-based plans'),
   },
   {
     feature: 'Inline comments, summary and check run',
     forge: yes(),
     claude: yes(),
-    bugbot: text('Comments on the pull request'),
+    bugbot: yes(),
   },
   {
     feature: 'Repository rules for the reviewer',
     forge: yes('REVIEW.md, FORGE.md, AGENTS.md, skills'),
-    claude: yes('REVIEW.md and CLAUDE.md'),
-    bugbot: yes('Bugbot rules'),
+    claude: yes('REVIEW.md, CLAUDE.md, AGENTS.md'),
+    bugbot: yes('.cursor/BUGBOT.md, team and learned rules'),
   },
   {
     feature: 'Rules read from the base branch, not the PR',
     forge: yes(),
     claude: yes(),
-    bugbot: unknown,
+    bugbot: text('Settings are; linked rule files come from the pull request'),
   },
   {
     feature: 'Comment commands limited to write access',
@@ -84,8 +85,26 @@ export const COMPARISON: ComparisonRow[] = [
   {
     feature: 'Fixes, not just findings',
     forge: yes('One-click suggestions, @mention commits, CI fixes, issue → PR'),
-    claude: text('Review is read-only; fixes via the Claude GitHub Action'),
-    bugbot: yes('Autofix (beta)'),
+    claude: yes('PR Steward (beta), or @claude through the GitHub Action'),
+    bugbot: yes('Autofix'),
+  },
+  {
+    feature: 'Stays on a pull request until it is ready to merge',
+    forge: yes('/steward, or by itself with steward_auto'),
+    claude: yes('PR Steward (beta), Team & Enterprise plans'),
+    bugbot: unknown,
+  },
+  {
+    feature: 'A policy for what may merge without a person',
+    forge: yes('Size, paths, author, findings, people per folder, and your own questions'),
+    claude: yes('Claude Approvals (beta): rules per path, people needed, classifiers'),
+    bugbot: unknown,
+  },
+  {
+    feature: 'Code hosts',
+    forge: text('GitHub and GitHub Enterprise Server'),
+    claude: text('GitHub and GitHub Enterprise Server; GitLab through your own CI'),
+    bugbot: text('GitHub, GitLab, Bitbucket, Azure DevOps'),
   },
   {
     feature: 'Model choice',
@@ -101,8 +120,8 @@ export const COMPARISON: ComparisonRow[] = [
   },
   {
     feature: 'How you pay',
-    forge: text('Open source · your own API key'),
-    claude: text('Team & Enterprise plans · token-billed'),
-    bugbot: unknown,
+    forge: text('Open source · your own API key or Claude subscription'),
+    claude: text('Team & Enterprise plans · by tokens, on top of the plan'),
+    bugbot: text('Bugbot plans, some usage-based'),
   },
 ];

@@ -15,7 +15,7 @@ Multi-provider · Vision-aware · Self-hosted · Original open-source code.
 [![License: MIT](https://img.shields.io/badge/License-MIT-22D3EE.svg)](./LICENSE)
 [![Node](https://img.shields.io/badge/node-%E2%89%A520-339933.svg?logo=node.js&logoColor=white)](https://nodejs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6.svg?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
-[![Tests](https://img.shields.io/badge/tests-2120%20passing-FF8A3D.svg)](#-testing)
+[![Tests](https://img.shields.io/badge/tests-2275%20passing-FF8A3D.svg)](#-testing)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-7C5CFF.svg)](#-contributing)
 
 <br/>
@@ -49,7 +49,7 @@ Multi-provider · Vision-aware · Self-hosted · Original open-source code.
 | 🔬 | **Whole-repo audit** — up to eight specialist agents (auth, access control/IDOR, injection/SSRF/crypto, config & CI, business logic, personal data, frontend, LLM/agents) adapted from the pentest-skills deep audit, plus semgrep, gitleaks, trivy, osv-scanner, bandit and checkov; a verifier re-checks every finding, and the report includes a 17-row coverage map of what was and was not tested | Comment `/audit` |
 | 📜 | **Change-history document** — one entry per merged change, written **from that diff alone**; arrives as a PR | `history: true` in `agent.yml` |
 | ⏰ | **Routines** — a saved skill plus its triggers: cron, on-demand, any repository event, or [a call from another system](#-start-a-routine-from-another-system), each with filters | `routines:` in `agent.yml`, `/run <name>` |
-| 🧭 | **[Looks after a pull request](#-looking-after-a-pull-request)** until it is merged: fixes its CI, answers reviews with commits and replies, resolves conflicts with the base branch | Comment `/steward`; `/steward stop` ends it |
+| 🧭 | **[Looks after a pull request](#-looking-after-a-pull-request)** until it is merged: fixes its CI, answers reviews with commits and replies, resolves conflicts with the base branch | Comment `/steward`, or set `steward_auto`; `/steward stop` ends it |
 | 🧩 | **Skills** — 8 built-in prompt packs with enforced tool allowlists; override from your repo or the workflow | `/code-review`, `/triage`, … |
 | 🔁 | **Auto-fix failing CI** — reads the logs, corrects the code, re-runs the suite, pushes a `ci-fix` commit | Automatic on `forge/*` branches |
 | 📝 | **Release notes** — generated from the commits in the release | On `release.published` |
@@ -166,7 +166,7 @@ npm install
 # 3. Build (compiles TypeScript → dist/)
 npm run build
 
-# 4. Verify everything works (2,120 unit and integration tests)
+# 4. Verify everything works (2,275 unit and integration tests)
 npm test
 ```
 
@@ -190,8 +190,11 @@ Choose **GitHub Actions** as the place and it writes `.github/workflows/forge.ym
 prints the one `gh secret set` command that is left.
 
 `forge start` opens with a page that creates the GitHub App, filled in from `app.yml`. Leave out `--org` for
-your own account. In the new App's permissions set **Checks** to read and write, which the scan's check and **Re-run**
-need, then start Forge again.
+your own account. Then start Forge again.
+
+An App you created earlier does not change by itself. In its settings, under *Permissions & events*, set **Checks** to read
+and write and subscribe to **Push**, **Release** and **Repository dispatch**. GitHub then asks each organization that
+installed it to accept the new permission.
 
 `forge models` asks each configured provider which models it offers today, with sizes and prices.
 
@@ -481,11 +484,30 @@ It never merges, approves or force-pushes, and never works on a fork's branch. I
 commits (default 10). What it did is in one comment on the pull request, which is also its only state. Turn it off for a
 repository with `steward: false`, or everywhere with `FORGE_STEWARD=0`.
 
-The Action needs two more events and one job at a time per branch:
+**Without being asked.** `steward_auto` puts pull requests in its care when they open. It is off until you set it:
+
+```yaml
+steward_auto:
+  people: true                 # those opened by people with write access
+  bots: [dependabot, renovate] # those of these bots, once a check fails
+```
+
+It applies only to branches in your repository, and a draft waits until it is ready for review. One that somebody stopped
+with `/steward stop`, or that was handed over, is not taken back. `steward_auto: true` means people only, and
+`FORGE_STEWARD_AUTO=1` makes that a server's default. Dependabot stops rebasing a pull request once somebody else has
+pushed to it; from then on Forge resolves its conflicts.
+
+**Other review bots.** `steward_reviewers: [coderabbitai, cursor]` has the steward answer the findings of the bots you name.
+What they write is a claim to check, not a request: Forge reads the code, fixes what is really wrong, and says why in the
+thread when a finding does not hold. Their summaries and replies are ignored, so two bots never talk in circles. Off until
+you name one.
+
+The Action needs these events and one job at a time per branch:
 
 ```yaml
 on:
-  pull_request_review: { types: [submitted] }
+  pull_request: { types: [opened, synchronize, reopened, ready_for_review, closed] }
+  pull_request_review: { types: [submitted, dismissed] }
   push: { branches: [main] }          # notices new conflicts
   workflow_run: { workflows: [CI], types: [completed] }
 concurrency:
@@ -493,8 +515,9 @@ concurrency:
 ```
 
 Give it your App's `app-id` and `private-key` as well. GitHub starts no workflow for a commit pushed with
-`GITHUB_TOKEN`, so without them your CI does not run on what it pushes. On the App, subscribe to **Push** to notice
-conflicts as soon as the base branch moves. Without that it notices when another pull request is merged.
+`GITHUB_TOKEN`, so without them your CI does not run on what it pushes. The App
+notices conflicts as soon as the base branch moves when it is subscribed to **Push**, and otherwise when another pull
+request is merged.
 
 ## 📡 Start a routine from another system
 
@@ -511,8 +534,8 @@ without it a new issue. The rest is optional too, and reaches the agent as data 
 only takes the call from a token that can write to the repository, and limits the payload to 10 fields and 64 KB. A
 routine can also list an event type of yours: `events: [repository_dispatch.deployed]`.
 
-On the Action, add `repository_dispatch: { types: [forge-routine] }` under `on:`. On the App, subscribe to **Repository
-dispatch**.
+On the Action, add `repository_dispatch: { types: [forge-routine] }` under `on:`. An App created
+earlier has to subscribe to **Repository dispatch**.
 
 ## 🧪 Findings with proof
 
@@ -540,19 +563,39 @@ approvals:
   mode: check            # check: only report · approve: really approve
   max_lines: 200         # above this, a person looks (at most 1000)
   paths: [docs/**]       # optional: nothing outside these
-  protected: [src/billing/**]
+  protected: [src/auth/**]
+  rules:                 # optional: stricter for some folders
+    - paths: [src/billing/**]
+      people: 2          # this many have to approve
+    - paths: [src/api/**]
+      max_lines: 50
+  questions:             # optional: a person looks unless every answer is no
+    - Does it change how prices are computed?
+    - Does it remove or weaken a test?
 ```
+
+Every rule that covers a changed file applies, so a rule can only make things stricter. A rule that cannot be read means a
+person has to look.
+
+The model answers your questions (at most ten) about a change that nothing else speaks against, so they cost one short call
+and only when it could go in unread. *Yes*, *unsure* or no answer means a person has to look. An answer can only add a reason
+to look, never remove one.
 
 After each review the check **ShipIT Forge approval** says yes, or lists every reason a person is needed. It says yes only
 when the review covered the whole change, finished, and found nothing above `info`; the author is a person with write
 access; it is not a fork or a draft; Forge wrote none of it; every file can be read in the diff; and it is within the
 limits. `.github/`, `CODEOWNERS`, and the files Forge takes its review rules from are always protected.
 
+**When people have looked**, the check follows them. It goes green once enough people with write access approve the current
+commit: one, or as many as the rules ask for. The author and Forge's own account do not count, and Forge never approves
+where a rule asks for people. It goes red when somebody asks for changes.
+
 A "no" is the conclusion `action_required`, which stops a merge once you make the check a required one. What it needs:
 
 - **On the App:** the *Checks: read and write* permission. Without it neither check can be posted.
 - **In a workflow:** `checks: write` and `pull-requests: write`, and for `mode: approve` also *Allow GitHub Actions to
-  create and approve pull requests* in the repository's Actions settings.
+  create and approve pull requests* in the repository's Actions settings. Add
+  `pull_request_review: { types: [submitted, dismissed] }` under `on:`, or it does not notice when a person approves.
 
 Start with `check` and watch it for a while. With `approve`, Forge approves the exact commit it read and withdraws that
 when anything is pushed or the base branch changes. Turn on GitHub's *Dismiss stale approvals* as well, so this does not
@@ -679,6 +722,7 @@ base_branch: develop           # where fixes start from and are opened against; 
 branch_prefix: forge/          # how Forge's branches begin; it pushes CI fixes to any branch that begins this way
 include_comments_by_actor: []  # only these accounts' comments reach the model; empty means every person
 exclude_comments_by_actor: []  # never these
+spend_cap_per_pull_usd: 10     # one pull request, over its life; needs FORGE_USAGE=1 on the server
 spend_cap_per_month_usd: 100   # this repository, per calendar month; needs FORGE_USAGE=1 on the server
 auto_fix: label                # label | opened | off
 auto_review: always            # always | requested | off
@@ -697,8 +741,11 @@ mcp: [linear]                 # MCP servers the operator defined, for fixes, ans
 approvals: { mode: check }    # off unless present (see "Approval policy")
 prove_findings: false          # reproduce critical and high findings by running code (see "Findings with proof")
 ignore_paths: ["dist/**", "*.lock"]   # left out of reviews; the security scan still covers them
+live_progress: true            # show progress in the comment that becomes the answer; false writes it once
 max_iterations: 25             # agent turns per run (the Action's `max-turns` wins)
 steward: true                  # whether `/steward` may look after a pull request
+steward_auto: { people: true, bots: [dependabot] }   # start without `/steward`; off unless set
+steward_reviewers: [coderabbitai]   # review bots whose findings the steward answers; none by default
 steward_max_pushes: 10         # commits it may push to one before a person takes over
 ```
 
@@ -707,6 +754,7 @@ steward_max_pushes: 10         # commits it may push to one before a person take
 | `LLM_PROVIDER` | `anthropic` | `anthropic` · `claude-code` · `openai` · `gemini` · `vertex` · `bedrock` · `groq` · `together` · `ollama` · `openai-compatible`. With only `CLAUDE_CODE_OAUTH_TOKEN` set it is `claude-code` |
 | `FORGE_EFFORT` | the model's own | How hard Claude 4.6 and later work: `low` · `medium` · `high` · `xhigh` · `max` |
 | `FORGE_REFUSAL_FALLBACK` | on | When a Claude 5 model declines, another Claude model answers, at its own price. `0` turns it off |
+| `FORGE_SPEND_CAP_PULL` | — | Dollars that may be spent on one pull request. `spend_cap_per_pull_usd` in `agent.yml` overrides it. Needs `FORGE_USAGE=1`. A routine started from another system is not held by it |
 | `FORGE_SPEND_CAP_MONTH` | — | Dollars the whole server may spend in a calendar month. Needs `FORGE_USAGE=1` |
 | `FORGE_AUTO_FIX` | `label` | `opened` = attempt a PR on **every** new issue (full auto) |
 | `FORGE_AUTO_REVIEW` | `always` | `requested` = only when invited / `/review` |
@@ -769,7 +817,7 @@ issue / PR event ─▶ Probot webhook ─▶ clone repo (sandbox)
 ## 🧪 Testing
 
 ```bash
-npm test         # vitest — 2,120 unit and integration tests
+npm test         # vitest — 2,275 unit and integration tests
 npm run typecheck
 ```
 

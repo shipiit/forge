@@ -1,6 +1,7 @@
 import { parseFilters, type TriggerFilter } from './github/filters.js';
 import { parseRoutines, type Routine } from './routines.js';
 import { NO_APPROVALS, parseApprovals, type ApprovalPolicy } from './github/approval.js';
+import { NO_STEWARD_AUTO, parseStewardAuto, type StewardAuto } from './github/steward.js';
 import { DEFAULT_BRANCH_PREFIX, parseBranch, parseBranchPrefix, parseNames } from './github/names.js';
 import { NO_CAP, parseCap } from './util/budget.js';
 import type { FindingIssueMode } from './github/findingIssues.js';
@@ -68,6 +69,10 @@ export interface ForgeConfig {
   historyMode: 'single' | 'per_commit';
   /** Whether `/steward` may put Forge in charge of keeping a pull request ready to merge. */
   steward: boolean;
+  /** Whose pull requests it looks after without being asked. */
+  stewardAuto: StewardAuto;
+  /** Review bots whose findings the steward answers. */
+  stewardReviewers: string[];
   /** Commits a steward may push to one pull request before it hands over to a person. */
   stewardMaxPushes: number;
   /** Saved agent configurations plus their triggers. */
@@ -76,8 +81,12 @@ export interface ForgeConfig {
   spendCapPerRunUsd: number;
   /** USD this repository may spend in a calendar month (UTC). Infinity means no cap. */
   spendCapPerMonthUsd: number;
+  /** USD that may be spent on one pull request. Infinity means no cap. */
+  spendCapPerPullUsd: number;
   /** Runs allowed per repository per hour. 0 or less means no limit. */
   maxRunsPerHour: number;
+  /** Show progress in the comment that says work began, until it becomes the answer. */
+  liveProgress: boolean;
   /** Print the token/spend footer under the agent's comments. */
   showCost: boolean;
   /** Scan for committed credentials on every pull request. */
@@ -133,11 +142,15 @@ export function defaultConfig(env: NodeJS.ProcessEnv = process.env): ForgeConfig
     historyPath: env.FORGE_HISTORY_PATH || 'docs/CHANGE-HISTORY.md',
     historyMode: (env.FORGE_HISTORY_MODE as ForgeConfig['historyMode']) || 'single',
     steward: env.FORGE_STEWARD !== '0' && env.FORGE_STEWARD !== 'false',
+    stewardAuto: env.FORGE_STEWARD_AUTO === '1' || env.FORGE_STEWARD_AUTO === 'true' ? { people: true, bots: [] } : NO_STEWARD_AUTO,
+    stewardReviewers: [],
     stewardMaxPushes: 10,
     routines: [],
     spendCapPerRunUsd: parseCap(env.FORGE_SPEND_CAP_RUN),
     spendCapPerMonthUsd: NO_CAP,
+    spendCapPerPullUsd: parseCap(env.FORGE_SPEND_CAP_PULL),
     maxRunsPerHour: Number(env.FORGE_MAX_RUNS_PER_HOUR ?? 0),
+    liveProgress: env.FORGE_LIVE_PROGRESS !== '0' && env.FORGE_LIVE_PROGRESS !== 'false',
     // Off unless asked for. What a run cost is business information — how much
     // a team spends on review, and by inference how much code it is shipping —
     // and it was being printed under every comment on every public repository
@@ -204,6 +217,8 @@ export function mergeConfig(raw: unknown, base: ForgeConfig = defaultConfig()): 
     historyPath: typeof r.history_path === 'string' ? r.history_path : base.historyPath,
     historyMode: enumOr(r.history_mode, ['single', 'per_commit'] as const, base.historyMode),
     steward: typeof r.steward === 'boolean' ? r.steward : base.steward,
+    stewardAuto: r.steward_auto !== undefined ? parseStewardAuto(r.steward_auto) : base.stewardAuto,
+    stewardReviewers: parseNames(r.steward_reviewers) ?? base.stewardReviewers,
     stewardMaxPushes: Math.max(1, intOr(r.steward_max_pushes, base.stewardMaxPushes)),
     routines: r.routines !== undefined ? parseRoutines(r.routines) : base.routines,
     spendCapPerRunUsd:
@@ -212,7 +227,10 @@ export function mergeConfig(raw: unknown, base: ForgeConfig = defaultConfig()): 
         : base.spendCapPerRunUsd,
     spendCapPerMonthUsd:
       typeof r.spend_cap_per_month_usd === 'number' && r.spend_cap_per_month_usd > 0 ? r.spend_cap_per_month_usd : base.spendCapPerMonthUsd,
+    spendCapPerPullUsd:
+      typeof r.spend_cap_per_pull_usd === 'number' && r.spend_cap_per_pull_usd > 0 ? r.spend_cap_per_pull_usd : base.spendCapPerPullUsd,
     maxRunsPerHour: intOr(r.max_runs_per_hour, base.maxRunsPerHour),
+    liveProgress: typeof r.live_progress === 'boolean' ? r.live_progress : base.liveProgress,
     showCost: typeof r.show_cost === 'boolean' ? r.show_cost : base.showCost,
     secretScan: typeof r.secret_scan === 'boolean' ? r.secret_scan : base.secretScan,
     codeScan: typeof r.code_scan === 'boolean' ? r.code_scan : base.codeScan,

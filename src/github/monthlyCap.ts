@@ -10,7 +10,7 @@ interface At {
 }
 
 /** Events in which somebody asked for this, and is waiting for an answer. */
-const ASKED = /^(?:issue_comment|pull_request_review_comment|issues|check_run)\b/;
+export const ASKED = /^(?:issue_comment|pull_request_review_comment|issues|check_run)\b/;
 
 /**
  * Whether the month's budget is spent, for this repository or the whole server.
@@ -28,7 +28,7 @@ export async function heldByMonthlyCap(deps: HandlerDeps, at: At, recorder: Reco
   }
   const now = new Date((deps.now ?? Date.now)());
   const since = Date.UTC(now.getUTCFullYear(), now.getUTCMonth());
-  const isSpent = recorder.spentSince(since, at) >= own || recorder.spentSince(since) >= server;
+  const isSpent = recorder.spentSince(since, { owner: at.owner, repo: at.repo }) >= own || recorder.spentSince(since) >= server;
   if (!isSpent) return false;
 
   deps.log(`monthly spend cap reached; not starting on ${at.owner}/${at.repo}`);

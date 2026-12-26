@@ -15,9 +15,13 @@ const EVENTS = [
   ['issues', 'opened, labeled — analysis and the fix flow'],
   ['issue_comment', 'created — /fix, /review, /audit, /run, and @mentions'],
   ['pull_request', 'opened, synchronize, closed — review and change history'],
+  ['pull_request_review', 'submitted, dismissed — the steward’s answers and the approval check'],
   ['pull_request_review_comment', 'created — @mentions inside a diff thread'],
-  ['check_suite / workflow_run', 'completed — CI auto-fix on its own branches'],
+  ['check_suite / workflow_run', 'completed — fixes failing CI on its own branches, and where the steward is'],
+  ['check_run', 'rerequested — Re-run in the Checks tab'],
+  ['push', 'the base branch moved — the steward resolves new conflicts'],
   ['release', 'published — release notes'],
+  ['repository_dispatch', 'forge-routine — routines started by your other systems'],
 ];
 
 export function AppInstall() {
@@ -32,8 +36,8 @@ export function AppInstall() {
           content: (
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
               <Walkthrough steps={[
-                ['Register the App', 'Run forge start --org your-org and open its page: it creates the App from app.yml. Then set Checks to Read and write in the App’s permissions, which the scan’s check and Re-run need. By hand: GitHub → Settings → Developer settings → GitHub Apps → New.'],
-                ['Grant the permissions', 'The six scopes in the next tab. Each one maps to specific capabilities — grant less and those capabilities simply stay off.'],
+                ['Register the App', 'Run forge start --org your-org and open its page: it creates the App from app.yml. An App that exists already needs Checks set to Read and write, and the events Push, Release and Repository dispatch, by hand. By hand: GitHub → Settings → Developer settings → GitHub Apps → New.'],
+                ['Grant the permissions', 'The ones in the next tab. Each one maps to specific capabilities — grant less and those capabilities simply stay off.'],
                 ['Install on the organization', 'Choose "All repositories" so new repos are covered automatically, or pick a subset to start.'],
                 ['Deploy the webhook server', 'Render, Cloud Run, or any Docker host with a public HTTPS URL. Set the App’s webhook URL to it and paste the same webhook secret.'],
               ]} />
@@ -43,17 +47,24 @@ export function AppInstall() {
   pull_requests: write
   issues: write
   checks: write
-  actions: read
+  actions: write
+  workflows: write
+  statuses: read
+  vulnerability_alerts: read
   metadata: read
 
 default_events:
   - issues
   - issue_comment
   - pull_request
+  - pull_request_review
   - pull_request_review_comment
   - check_suite
+  - check_run
   - workflow_run
-  - release`} />
+  - push
+  - release
+  - repository_dispatch`} />
                 <Code label="server environment" lang="bash" code={`APP_ID=123456
 PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----\\n..."
 WEBHOOK_SECRET=...
@@ -74,7 +85,7 @@ ANTHROPIC_API_KEY=sk-ant-...`} />
               <div className="mt-6 grid grid-cols-1 gap-px overflow-hidden rounded-2xl border border-white/[0.08] bg-white/[0.06] md:grid-cols-3">
                 {[
                   ['Never merges', 'Forge never merges, and approves only if your repository writes a policy for it. The review check is always neutral, so it cannot block a merge either.'],
-                  ['Its own branches only', 'CI auto-fix touches only forge/* branches. It can never rewrite someone else’s work.'],
+                  ['Its own branches first', 'CI auto-fix touches only forge/* branches, unless you put a pull request in the steward’s care. It never force-pushes.'],
                   ['Ephemeral clones', 'Each run clones into a temp directory that is deleted afterwards. Nothing persists between runs.'],
                 ].map(([t, d]) => (
                   <div key={t} className="bg-[rgb(11_11_14)] p-6">

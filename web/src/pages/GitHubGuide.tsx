@@ -6,6 +6,7 @@ import { QuickstartSection } from '../sections/github/QuickstartSection';
 import { InstallSection } from '../sections/github/InstallSection';
 import { ActionSection } from '../sections/github/ActionSection';
 import { ProvidersSection } from '../sections/github/ProvidersSection';
+import { FromClaudeSection } from '../sections/github/FromClaudeSection';
 import { FixSection } from '../sections/github/FixSection';
 import { ReviewSection } from '../sections/github/ReviewSection';
 import { SecuritySection } from '../sections/github/SecuritySection';
@@ -30,40 +31,41 @@ import { StewardSection } from '../sections/github/StewardSection';
 import { ApprovalsSection } from '../sections/github/ApprovalsSection';
 import { McpSection } from '../sections/github/McpSection';
 import { DashboardSection } from '../sections/github/DashboardSection';
-import { TOC } from '../sections/github/toc';
+import { TOC_GROUPS } from '../sections/github/toc';
 
 export function GitHubGuide() {
   return (
     <GuidePage
-      toc={TOC}
+      toc={TOC_GROUPS}
       eyebrow="Documentation"
       title="Everything Forge does,"
       subtitle="and how to set it up."
       lead="One place for all of it: try it locally in two minutes, generate your workflow file, install it across an organization, and configure exactly what it does. Every capability below lists what starts it, what it produces, and a worked example."
     >
-      <ArchitectureSection />
       <QuickstartSection />
-      <InstallSection />
       <ActionSection />
+      <InstallSection />
+      <OrgSection />
       <ProvidersSection />
-      <FixSection />
+      <FromClaudeSection />
+      <ArchitectureSection />
       <ReviewSection />
       <ProofSection />
       <SecuritySection />
       <ScannersSection />
       <AuditSection />
-      <StewardSection />
       <ApprovalsSection />
-      <HistorySection />
-      <RoutinesSection />
+      <FixSection />
       <CiSection />
+      <StewardSection />
       <MentionsSection />
       <HelpSection />
-      <SkillsSection />
-      <McpSection />
+      <RoutinesSection />
+      <HistorySection />
       <ConfigSection />
       <CommandsSection />
-      <OrgSection />
+      <SkillsSection />
+      <McpSection />
       <DeploySection />
       <GhesSection />
       <DashboardSection />

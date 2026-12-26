@@ -3,6 +3,8 @@ import { listReviewComments, threadOf } from '../reviewComments.js';
 import { inTurn, withLock } from './agentRun.js';
 import { branchKey, changeBranch, describeThread, isOwnBranch, pullContext, type PullAt } from './branchWork.js';
 import { DISPLAY, type HandlerDeps } from './deps.js';
+import { withWorkingComment } from './live.js';
+import type { PullRequest } from './review.js';
 
 export interface FollowupArgs extends PullAt {
   question: string;
@@ -60,7 +62,13 @@ async function doPrFollowup(deps: HandlerDeps, args: FollowupArgs): Promise<void
     return;
   }
 
-  const thread = args.commentId ? threadOf(await listReviewComments(octokit, args, log), args.commentId) : [];
+  if (args.commentId || !deps.liveProgress) return changeAndAnswer(deps, args, pr, (body) => answer(deps, args, body));
+  const opening = `👀 **${DISPLAY}** is working on this.`;
+  await withWorkingComment(deps, { ...args, issueNumber: args.pullNumber }, opening, (d, finish) => changeAndAnswer(d, args, pr, finish));
+}
+
+async function changeAndAnswer(deps: HandlerDeps, args: FollowupArgs, pr: PullRequest, say: (body: string) => Promise<void>): Promise<void> {
+  const thread = args.commentId ? threadOf(await listReviewComments(deps.octokit, args, deps.log), args.commentId) : [];
   const where = thread.length ? `The request was made in a review thread, so "this" means what the thread is about.\n\n${describeThread(thread)}` : '';
   const done = await changeBranch(deps, {
     at: args,
@@ -72,9 +80,7 @@ async function doPrFollowup(deps: HandlerDeps, args: FollowupArgs): Promise<void
   });
   if (!done) return;
   const { finalText } = done.result;
-  await answer(
-    deps,
-    args,
+  await say(
     done.pushed
       ? `🔧 ${DISPLAY} pushed a follow-up commit to \`${pr.head.ref}\`.\n\n${done.warning}${finalText}\n\n${done.verified}`
       : done.warning + (finalText || `${DISPLAY} reviewed the request but made no code change.`),

@@ -23,7 +23,7 @@ const TOC: Toc = [
 export function Schedules() {
   return (
     <GuidePage
-      toc={TOC}
+      toc={[{ items: TOC }]}
       eyebrow="Routines"
       title="Work that happens"
       subtitle="without you."

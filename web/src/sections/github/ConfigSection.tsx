@@ -71,13 +71,17 @@ filters:
 
 # --- pull requests ---------------------------------------------
 steward: true                # whether /steward may look after one
+steward_auto: { people: true, bots: [dependabot] }  # start without /steward; off unless set
+steward_reviewers: [coderabbitai]  # review bots whose findings it answers
 steward_max_pushes: 10       # commits before a person takes over
 approvals: { mode: check }   # off unless present: check | approve
+live_progress: true          # show progress in the comment that becomes the answer
 signed_commits: false        # push through GitHub's API, which signs
 mcp: [linear]                # servers the operator defined
 
 # --- limits ----------------------------------------------------
 spend_cap_per_run_usd: 2     # stops a run that costs more
+spend_cap_per_pull_usd: 10   # one pull request, over its life; needs usage recording
 spend_cap_per_month_usd: 100 # this repository; needs usage recording
 max_runs_per_hour: 30        # per repository
 show_cost: false             # the cost under every comment
@@ -125,6 +129,7 @@ FORGE_MAX_OUTPUT_TOKENS=16384
 FORGE_PROMPT_CACHE=1          # 0 disables caching
 FORGE_THINKING_BUDGET=0       # >0 enables extended thinking
 FORGE_EFFORT=high             # Claude 4.6 and later
+FORGE_SPEND_CAP_PULL=10       # one pull request, in dollars
 FORGE_SPEND_CAP_MONTH=300     # the whole server, in dollars
 FORGE_REASONING_EFFORT=medium # o-series / gpt-5
 FORGE_FALLBACK_PROVIDERS=bedrock,openai

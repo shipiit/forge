@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+- **The steward can start by itself.** `steward_auto` puts new pull requests by people with write access in its care, and
+  those of the bots you list once a check fails. Off until you set it. It never takes back one that was stopped.
+- **Approval rules for some folders.** `approvals.rules` asks for a number of people, or a lower line limit, where it covers
+  a changed file.
+- **Questions of your own before an approval.** `approvals.questions` are answered by the model about a change nothing else
+  speaks against. Anything but a clear no asks for a person.
+- **The steward answers other review bots.** `steward_reviewers` names them. Their findings are checked against the code, and
+  answered in the thread.
+- **A spend cap per pull request.** `spend_cap_per_pull_usd`, or `FORGE_SPEND_CAP_PULL` for a server. A run gets no more than
+  what is left of it. Needs `FORGE_USAGE=1`.
+- **`app.yml` asks for all that Forge uses**: *Checks: write*, and the events `push`, `release` and `repository_dispatch`.
+  An App created earlier has to be changed by hand in its settings, and each organization then accepts it.
+- **The approval check follows people.** It stayed red after a person approved, so making it a required check blocked every
+  pull request that needed one. It now goes green when enough people approve the current commit, and red when somebody
+  asks for changes. A workflow needs `pull_request_review: { types: [submitted, dismissed] }` for this.
+- **Progress in the comment.** Reviews, fixes, CI fixes and answers show which step they are on, and how much is done, in the
+  comment that becomes the result. A run that fails says so there instead of claiming to be working for ever.
+  `live_progress: false` turns it off; a mention is then answered in one new comment, as before.
+- **Website:** three ways to start near the top, a guide grouped by task, and a section for people who come from Claude Code.
+
 ## 2.5.0
 
 ### Setup and models

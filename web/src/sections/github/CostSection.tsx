@@ -7,7 +7,7 @@ const LEVERS = [
   { t: 'Only the tools it needs', d: 'Unused tool schemas are resent on every single turn. An allowlist removes them from the bill entirely.' },
   { t: 'Context compaction', d: 'Stale tool output is elided once a transcript grows large — tuned not to invalidate the cache on every turn.' },
   { t: 'Scoped reviews', d: 'Reviewing only the changed files costs a fraction of reading a whole repository.' },
-  { t: 'Caps that hold', d: 'Limits per run, per hour and per month, for one repository or the whole server. CI auto-fix stops after two attempts.' },
+  { t: 'Caps that hold', d: 'Limits per run, per pull request, per hour and per month, for one repository or the whole server. CI auto-fix stops after two attempts.' },
   { t: 'Your own key', d: 'You bring the provider credentials and pay list price. No markup, because there is no middleman.' },
 ];
 

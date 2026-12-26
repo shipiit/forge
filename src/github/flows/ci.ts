@@ -10,6 +10,7 @@ import { installDependencies } from './checks.js';
 import { describeFailure } from './ciLogs.js';
 import { DISPLAY, type HandlerDeps } from './deps.js';
 import { limitsFor } from './limits.js';
+import { withWorkingComment } from './live.js';
 import { cleanSummary } from './render.js';
 import { noteSteward, readSteward, stewardWants } from './stewardState.js';
 
@@ -17,21 +18,23 @@ const MAX_CI_FIX_ATTEMPTS = 2;
 /** A matrix fails the same way in every cell; a few of them tell the story. */
 const MAX_CHECKS_READ = 4;
 
+export interface CiArgs {
+  owner: string;
+  repo: string;
+  pullNumber: number;
+  headBranch: string;
+  headSha: string;
+}
+
 /** When CI fails on a pull request Forge opened or looks after, read the failures and push a fix (bounded). */
-export function handleCiFailure(
-  deps: HandlerDeps,
-  args: { owner: string; repo: string; pullNumber: number; headBranch: string; headSha: string },
-): Promise<void> {
+export function handleCiFailure(deps: HandlerDeps, args: CiArgs): Promise<void> {
   return withLock(`cifix:${args.owner}/${args.repo}#${args.pullNumber}`, deps.log, () =>
     inTurn(branchKey(args), () => doCiFailure(deps, args)),
   );
 }
 
-async function doCiFailure(
-  deps: HandlerDeps,
-  args: { owner: string; repo: string; pullNumber: number; headBranch: string; headSha: string },
-): Promise<void> {
-  const { octokit, client, token, log } = deps;
+async function doCiFailure(deps: HandlerDeps, args: CiArgs): Promise<void> {
+  const { octokit, log } = deps;
   // Token safety: only branches Forge opened, or that somebody put it in charge of.
   const stewarded = (await readSteward(deps, args))?.state.on ?? false;
   if (!stewarded && !args.headBranch.startsWith(deps.branchPrefix ?? DEFAULT_BRANCH_PREFIX)) {
@@ -60,7 +63,6 @@ async function doCiFailure(
     log(`CI fix: ${args.headSha.slice(0, 7)} is no longer the head of #${args.pullNumber}; skipping`);
     return;
   }
-  const wsOps = deps.workspace ?? realWorkspace;
 
   // Tries in a row, from the commit messages. Somebody else's commit is a new situation.
   const commitsRes = await octokit.rest.repos.listCommits({ owner: args.owner, repo: args.repo, sha: args.headBranch, per_page: 20 });
@@ -82,13 +84,19 @@ async function doCiFailure(
   const at = { owner: args.owner, repo: args.repo };
   const failureText = (await Promise.all(failed.slice(0, MAX_CHECKS_READ).map((c) => describeFailure(deps, at, c)))).join('\n\n');
 
-  const ack = await octokit.rest.issues.createComment({
-    owner: args.owner,
-    repo: args.repo,
-    issue_number: args.pullNumber,
-    body: `🔁 **${DISPLAY}** — CI failed; I'm reading the logs and pushing a fix (attempt ${attempts + 1}/${MAX_CI_FIX_ATTEMPTS})…`,
-  });
+  const attempt = `attempt ${attempts + 1}/${MAX_CI_FIX_ATTEMPTS}`;
+  const opening = `🔁 **${DISPLAY}** — CI failed; I'm reading the logs and pushing a fix (${attempt})…`;
+  await withWorkingComment(deps, { ...args, issueNumber: args.pullNumber }, opening, (d, finish) => fixCi(d, args, { failureText, attempt, stewarded }, finish));
+}
 
+async function fixCi(
+  deps: HandlerDeps,
+  args: CiArgs,
+  { failureText, attempt, stewarded }: { failureText: string; attempt: string; stewarded: boolean },
+  finish: (body: string) => Promise<void>,
+): Promise<void> {
+  const { client, token, log } = deps;
+  const wsOps = deps.workspace ?? realWorkspace;
   const ws = await wsOps.clone({ owner: args.owner, repo: args.repo, ref: args.headBranch }, token);
   try {
     await installDependencies(deps, ws.dir);
@@ -108,26 +116,14 @@ async function doCiFailure(
     deps.run?.add(result);
     const committed = await wsOps.commitAll(ws, `ci-fix: resolve failing CI on #${args.pullNumber}\n\n${cleanSummary(result.finalText, 1500)}`);
     if (committed && stewarded && !(await stewardWants(deps, args))) {
-      const body = `🔁 **${DISPLAY}** was stopped while it worked on this, and pushed nothing.`;
-      await octokit.rest.issues.updateComment({ owner: args.owner, repo: args.repo, comment_id: ack.data.id, body });
-      return;
+      return finish(`🔁 **${DISPLAY}** was stopped while it worked on this, and pushed nothing.`);
     }
     if (committed) {
       await wsOps.pushBranch(ws, args.headBranch);
       deps.run?.output('commit', { ref: args.headBranch, title: `ci-fix: resolve failing CI on #${args.pullNumber}` });
-      await octokit.rest.issues.updateComment({
-        owner: args.owner,
-        repo: args.repo,
-        comment_id: ack.data.id,
-        body: `🔁 **${DISPLAY}** pushed a CI fix to \`${args.headBranch}\` (attempt ${attempts + 1}/${MAX_CI_FIX_ATTEMPTS}).\n\n${cleanSummary(result.finalText, 1500)}`,
-      });
+      await finish(`🔁 **${DISPLAY}** pushed a CI fix to \`${args.headBranch}\` (${attempt}).\n\n${cleanSummary(result.finalText, 1500)}`);
     } else {
-      await octokit.rest.issues.updateComment({
-        owner: args.owner,
-        repo: args.repo,
-        comment_id: ack.data.id,
-        body: `🔁 **${DISPLAY}** could not auto-fix the CI failure. ${cleanSummary(result.finalText, 1500)}`,
-      });
+      await finish(`🔁 **${DISPLAY}** could not auto-fix the CI failure. ${cleanSummary(result.finalText, 1500)}`);
     }
     if (stewarded) await noteSteward(deps, args, committed ? 'Pushed a fix for failing CI.' : 'Could not fix failing CI.', committed);
   } finally {
