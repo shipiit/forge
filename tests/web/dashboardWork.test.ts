@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { costOf } from '../../web/src/dashboard/lib/run.js';
 import { triggerName } from '../../web/src/dashboard/lib/names.js';
-import { changedTitle, givenTo, noTools, openedTitle, wasOpened, reviewEnd, workOf } from '../../web/src/dashboard/lib/work.js';
+import { changedTitle, givenTo, noTools, openedTitle, ranTitle, wasOpened, reviewEnd, workOf } from '../../web/src/dashboard/lib/work.js';
 import type { ToolCall } from '../../web/src/dashboard/types.js';
 
 const call = (name: string, args: unknown, over: Partial<ToolCall> = {}): ToolCall => ({
@@ -77,6 +78,17 @@ describe('what a run says about itself is true', () => {
   it('counts a file as opened only when it could be', () => {
     expect(openedTitle([deed(1, 0), deed(1, 1)])).toBe('Opened 1 file');
     expect(openedTitle([deed(1, 1)])).toBe('Tried to open files, and could not');
+  });
+  it('counts every time a command ran, also when it failed or was the same one', () => {
+    expect(ranTitle([deed(4, 1), deed(1, 0)])).toBe('Ran 5 commands');
+    expect(ranTitle([deed(1, 0)])).toBe('Ran 1 command');
+    expect(ranTitle([deed(2, 2)])).toBe('Ran 2 commands');
+  });
+  it('gives no cost for a run in progress: it is worked out at the end', () => {
+    expect(costOf({ status: 'running', usd: 0 })).toBe('–');
+    expect(costOf({ status: 'ok', usd: 0 })).toBe('$0.00');
+    expect(costOf({ status: 'failed', usd: 0.004 })).toBe('$0.0040');
+    expect([costOf({ status: 'ok', usd: 12.345 }), costOf({ status: 'ok', usd: 12.345 }, true)]).toEqual(['$12.35', '$12.35']);
   });
   it('links only to a file that was opened, by its whole path', () => {
     expect([deed(2, 1), deed(1, 1), { ...deed(1, 0), whole: false }].map(wasOpened)).toEqual([true, false, false]);

@@ -6,7 +6,7 @@ import { useApi } from '../hooks/useApi';
 import { useLinks } from '../hooks/useLinks';
 import { targetUrl } from '../lib/links';
 import { flowName, outputName, runName } from '../lib/names';
-import { tokensOf } from '../lib/run';
+import { costOf, tokensOf } from '../lib/run';
 import { Page } from '../shell/Page';
 import type { Artifact, Output, Run as RunRow, RunDetail } from '../types';
 import { SeverityBadge, StatusBadge, Tag } from '../ui/Badge';
@@ -101,7 +101,7 @@ function Body({ detail }: { detail: RunDetail }) {
       )}
       <KpiRow>
         <Kpi label="Result" value={<span className="text-[15px] font-medium"><StatusBadge status={run.status} /></span>} note={run.stopped_by && run.stopped_by !== 'end' ? `stopped by ${run.stopped_by}` : undefined} />
-        <Kpi label="Cost" value={fmtUsd(run.usd, true)} note={`${fmtUsd(run.usd_uncached, true)} without caching`} />
+        <Kpi label="Cost" value={costOf(run, true)} note={run.status === 'running' ? 'known when it ends' : `${fmtUsd(run.usd_uncached, true)} without caching`} />
         <Kpi label="Took" value={run.ended_at ? fmtMs(run.ended_at - run.started_at) : '–'} note={`${run.iterations} ${run.iterations === 1 ? 'turn' : 'turns'}`} />
         <Kpi label="Tokens" value={fmtNum(tokens.total)} note={`${fmtNum(tokens.written)} written`} />
         <Kpi label="From cache" value={tokens.read ? fmtPct((run.cache_read / tokens.read) * 100) : '–'} note="of what it read" />

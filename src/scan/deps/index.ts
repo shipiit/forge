@@ -5,6 +5,7 @@ import type { ScanContext, ScanFile, Scanner } from '../types.js';
 import { isLockfile, parseLockfile, type Dep } from './lockfiles.js';
 import { depKey, lookupAdvisories, plain, type Advisory, type OsvOptions } from './osv.js';
 
+export { isAffected } from './affected.js';
 export { isLockfile, parseLockfile, type Dep, type Ecosystem } from './lockfiles.js';
 export { lookupAdvisories, toAdvisory, type Advisory, type FetchLike, type OsvOptions } from './osv.js';
 

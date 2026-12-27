@@ -4,7 +4,7 @@ import { gzipSync } from 'node:zlib';
 import path from 'node:path';
 import { redactSecrets } from '../util/resilience.js';
 import { migrate } from './migrate.js';
-import { PRAGMAS, RETENTION_DAYS } from './schema.js';
+import { COUNT_LIVE, PRAGMAS, RETENTION_DAYS } from './schema.js';
 import {
   newId,
   type ArtifactKind,
@@ -87,7 +87,7 @@ export class SQLiteRecorder implements Recorder {
 
   async recordTurn(runId: string, t: TurnRecord): Promise<void> {
     if (!runId) return;
-    this.safe(() =>
+    this.safe(() => {
       this.db
         .prepare(
           `INSERT OR REPLACE INTO turns (id, run_id, phase, idx, started_at, latency_ms,
@@ -108,8 +108,9 @@ export class SQLiteRecorder implements Recorder {
           t.stopReason,
           t.reasoningChars ?? null,
           t.retries ?? 0,
-        ),
-    );
+        );
+      this.db.prepare(COUNT_LIVE).run(runId);
+    });
   }
 
   async recordTool(runId: string, t: ToolRecord): Promise<void> {

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { LLMClient } from '../providers/types.js';
-import { runAgent, type AgentEvent, type AgentLimits } from './loop.js';
+import { runAgent, type AgentEvent, type AgentLimits, type AgentResult } from './loop.js';
 import { editToolset } from './tools/registry.js';
 import { type Tool, textPart } from './tools/types.js';
 
@@ -20,11 +20,12 @@ export interface SubagentOptions {
   /**
    * Build a listener for a delegated segment, given its label.
    *
-   * Without this a sub-agent's turns and tokens are invisible: it runs its own
-   * loop, and its usage never reaches the parent's total. The label separates
-   * one delegation from the next.
+   * Without this a sub-agent's turns are invisible: it runs its own loop. The
+   * label separates one delegation from the next.
    */
   segment?: (label: string) => ((e: AgentEvent) => void) | undefined;
+  /** Given what each delegation, at any depth, came to. Its usage is not in the parent's result. */
+  onResult?: (result: AgentResult) => void;
 }
 
 /**
@@ -65,6 +66,7 @@ export function makeSubagentTool(opts: SubagentOptions): Tool {
         cwd: ctx.cwd,
         ...(opts.segment ? { onEvent: opts.segment(label) } : {}),
       });
+      opts.onResult?.(result);
       return textPart(`Sub-agent completed "${task}".\n\n${result.finalText}`);
     },
   };

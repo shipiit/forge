@@ -1,4 +1,4 @@
-import { runAgent } from '../../agent/loop.js';
+import { runAgent, type AgentResult } from '../../agent/loop.js';
 import { fixSystemPrompt } from '../../agent/prompts.js';
 import { buildRepoMap } from '../../agent/repomap.js';
 import { orchestratorToolset } from '../../agent/subagent.js';
@@ -92,6 +92,7 @@ async function fixInto(deps: HandlerDeps, args: FixArgs, branch: string, finish:
     initialContent.unshift({ type: 'text', text: repoMap });
 
     const fixLimits = limitsFor(deps);
+    const delegated: AgentResult[] = [];
     const result = await withMcp(deps, args, deps.mcp?.wanted, async (mcp) =>
       runAgent({
         client,
@@ -106,6 +107,7 @@ async function fixInto(deps: HandlerDeps, args: FixArgs, branch: string, finish:
             maxDepth: 2,
             testCommand: deps.testCommand,
             segment: (label) => watch(deps, label),
+            onResult: (r) => delegated.push(r),
           }),
           ...mcp,
         ],
@@ -118,7 +120,7 @@ async function fixInto(deps: HandlerDeps, args: FixArgs, branch: string, finish:
         onEvent: watch(deps, 'main', progress(log)),
       }),
     );
-    deps.run?.add(result);
+    for (const r of [result, ...delegated]) deps.run?.add(r);
 
     const { passed: testsPassed, output: testOutput } = await runProjectTests(deps, ws.dir);
 
@@ -136,7 +138,7 @@ async function fixInto(deps: HandlerDeps, args: FixArgs, branch: string, finish:
 
     // A fix run is several conversations (main + subagents + self-review); bill them together.
     const review = deps.selfReview && diff.trim() ? await selfReview(deps, ws.dir, args.issueTitle, diff) : undefined;
-    const totalUsage = review?.usage ? addUsage(result.usage, review.usage) : result.usage;
+    const totalUsage = [...delegated.map((r) => r.usage), ...(review?.usage ? [review.usage] : [])].reduce(addUsage, result.usage);
     const selfReviewNote = review?.note ?? '';
     const stopped = stoppedEarly(result);
     const unfinished = stopped ? `> ⚠️ **This stopped before it was finished:** ${stopped}. Check that the change is complete.\n\n` : '';

@@ -96,11 +96,15 @@ export async function tracked<T>(
   let resultUrl: string | undefined;
   let skipped: string | undefined;
   const transcript: unknown[] = [];
+  const segments = new Map<string, number>();
 
   const run: TrackerInternals = {
     id,
     listen(phase = 'main', onEvent?: (e: AgentEvent) => void) {
-      return recordingListener(recorder, id, phase, onEvent);
+      // Three reviewers of one deep review are all "finder", and each numbers its turns from 1.
+      const nth = (segments.get(phase) ?? 0) + 1;
+      segments.set(phase, nth);
+      return recordingListener(recorder, id, nth === 1 ? phase : `${phase}#${nth}`, onEvent);
     },
     add(result) {
       usage = accumulate(usage, result.usage);

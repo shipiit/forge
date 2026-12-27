@@ -103,6 +103,11 @@ export function changedTitle(changed: readonly Deed[]): string {
   return worked ? `Changed ${count(worked, 'file')}` : 'Tried to change files, and could not';
 }
 
+/** Commands, unlike files, count each time: the same one run again is more work, and so is one that failed. */
+export function ranTitle(ran: readonly Deed[]): string {
+  return `Ran ${count(ran.reduce((n, d) => n + d.times, 0), 'command')}`;
+}
+
 /** A turn is stored once it is over, so a run that has none may still be in its first. */
 export function givenTo(flow: string, turns: number, status: string): string {
   if (turns === 0) return status === 'running' ? 'Its first turn has not finished yet.' : 'Nothing. No model call was recorded.';

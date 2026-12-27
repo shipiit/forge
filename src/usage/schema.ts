@@ -19,6 +19,16 @@ PRAGMA synchronous = NORMAL;
 `;
 
 /**
+ * A run in progress counts the turns it has finished. Added up again each time,
+ * because a turn may be recorded twice, and left alone once the run has ended.
+ */
+export const COUNT_LIVE = `
+UPDATE runs SET (input_tokens, output_tokens, cache_read, cache_write, iterations) = (
+  SELECT COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(cache_read), 0), COALESCE(SUM(cache_write), 0), COUNT(*)
+    FROM turns WHERE run_id = runs.id)
+ WHERE id = ? AND status = 'running'`;
+
+/**
  * Ordered migrations. Index + 1 is the `user_version` a database is at after
  * running it, so an existing file only runs what it has not seen.
  *

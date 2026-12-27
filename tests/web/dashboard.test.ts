@@ -5,7 +5,7 @@ import { fileUrl, safeUrl, targetUrl } from '../../web/src/dashboard/lib/links.j
 import { basePath, tokenFromHash } from '../../web/src/dashboard/lib/address.js';
 import { fmtMs, fmtUsd, shortModel } from '../../web/src/lib/format.js';
 import { cacheShare, change, successRate } from '../../web/src/dashboard/lib/measure.js';
-import { readTranscript, timeline, tokensOf } from '../../web/src/dashboard/lib/run.js';
+import { phaseName, readTranscript, timeline, tokensOf } from '../../web/src/dashboard/lib/run.js';
 
 const row = (bucket: string, key: string | null, usd: number): SeriesRow => ({ bucket, key, usd, runs: 1, ok: 1, failed: 0, skipped: 0, tokens: 0, usd_uncached: usd });
 const NOW = Date.UTC(2026, 5, 15, 12);
@@ -178,3 +178,6 @@ describe('one run', () => {
     expect(readTranscript(JSON.stringify([{ segment: 1, messages }, { segment: 2, messages: [] }]))).toEqual([want, []]);
   });
 });
+
+it.each([['main', 'Work'], ['finder', 'Finder'], ['finder#2', 'Finder #2'], ['verify#2', 'Verify #2'], ['sub0.1', 'sub0.1'], ['constructor', 'constructor']])('names the part of a run stored as %s', (phase, name) =>
+  expect(phaseName(phase)).toBe(name));
