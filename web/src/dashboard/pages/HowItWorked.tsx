@@ -73,7 +73,7 @@ export function HowItWorked({ detail, onShow }: { detail: RunDetail; onShow: (ta
       ),
     },
   ];
-  if (work.files.length) steps.push({ title: openedTitle(work.files), body: <Deeds of={work.files} href={file} /> });
+  if (work.files.length) steps.push({ title: openedTitle(work.files), body: <><Deeds of={work.files} href={file} />{target && <p className="text-[12px] text-faint">Links open the version on the default branch.</p>}</> });
   if (work.looked.length) steps.push({ title: 'Searched and looked around', body: <Deeds of={work.looked} /> });
   if (work.ran.length) steps.push({ title: `Ran ${count(work.ran.length, 'command')}`, body: <Deeds of={work.ran} /> });
   // No links: the change is on a branch of its own, and a file's address is on the default one.

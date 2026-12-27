@@ -113,5 +113,5 @@ export function givenTo(flow: string, turns: number, status: string): string {
 export function reviewEnd(run: Pick<Run, 'flow' | 'status' | 'stopped_by'>, turns: number): string | undefined {
   if (run.flow !== 'review' || run.status !== 'ok') return undefined;
   if (turns === 0) return 'There was nothing for the model to look at.';
-  return run.stopped_by === 'end' ? 'It found nothing to report.' : 'It stopped before it was done, so finding nothing says little.';
+  return run.stopped_by === 'end' ? 'No findings were recorded. The review on GitHub says whether it could finish.' : 'It stopped before it was done, so finding nothing says little.';
 }

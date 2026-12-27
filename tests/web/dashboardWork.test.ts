@@ -89,7 +89,7 @@ describe('what a run says about itself is true', () => {
   });
   it('says a review stopped early only when it did', () => {
     const run = { flow: 'review', status: 'ok', stopped_by: 'end' };
-    expect(reviewEnd(run, 1)).toBe('It found nothing to report.');
+    expect(reviewEnd(run, 1)).toBe('No findings were recorded. The review on GitHub says whether it could finish.');
     expect(reviewEnd({ ...run, stopped_by: 'budget' }, 1)).toMatch(/stopped before it was done/);
     expect(reviewEnd({ ...run, stopped_by: null }, 0)).toBe('There was nothing for the model to look at.');
     expect(reviewEnd({ ...run, status: 'failed' }, 1)).toBeUndefined();
