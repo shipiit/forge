@@ -20,7 +20,7 @@ const FAQ: [string, string][] = [
   ],
   [
     'What does a typical run cost?',
-    'It depends on the size of the change and on the model. Reviewing a small change costs cents; a large one, read in depth by a top model, can cost about a dollar. A later push is read only where files changed since the last review. Turn on show_cost and every comment carries a footer with the tokens used, how many came from cache, and the estimated spend. The dashboard has the same for every run, and spend_cap_per_run_usd stops a run that costs too much. With usage recording on, spend_cap_per_pull_usd does the same for a whole pull request. Prompt caching removes most of the input cost on longer runs.',
+    'It depends on the size of the change and on the model. Reviewing a small change costs cents; a large one, read in depth by a top model, can cost about a dollar. A later push is read only where files changed since the last review, unless an approval policy asks for a whole review each time. show_cost puts the tokens and the estimated spend under every comment, and spend_cap_per_run_usd stops a run that costs too much. With usage recording on, the dashboard shows the same for every run, and spend_cap_per_pull_usd limits a whole pull request. Prompt caching removes most of the input cost on longer runs.',
   ],
   [
     'How does it avoid reviewing my whole codebase?',
