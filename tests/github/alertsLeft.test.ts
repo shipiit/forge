@@ -50,6 +50,18 @@ describe('a package counts as removed once nothing names it', () => {
   it('and a name is taken as it is written', async () => expect(await left({ 'package-lock.json': lock({ wxs: '1.0.0' }) }, alert({ name: 'w.s' }))).toBe(false));
 });
 
+describe('an advisory with a range for each release line', () => {
+  const range = (vulnerable_version_range: unknown, name = 'ws', ecosystem = 'npm') => ({ package: { ecosystem, name }, vulnerable_version_range });
+  // The alert itself has only the range that the default branch is in.
+  const about = (...more: unknown[]) => ({ ...alert({ range: '>= 7.0.0, < 7.5.10' }), security_advisory: { vulnerabilities: [range('>= 7.0.0, < 7.5.10'), ...more] } });
+  it.each<[string, string, unknown[], boolean]>([
+    ['stays when the new version is in another one', '8.1.0', [range('>= 8.0.0, < 8.17.1')], true],
+    ['is fixed outside all of them', '8.17.1', [range('>= 8.0.0, < 8.17.1')], false],
+    ['stays when one of them cannot be read', '8.17.1', [range(null)], true],
+    ['is not about another package it lists', '8.1.0', [range('< 9.0.0', 'other'), range('< 9.0.0', 'ws', 'pip')], false],
+  ])('%s', async (_, version, more, stays) => expect(await left({ 'package-lock.json': lock({ ws: version }) }, about(...more))).toBe(stays));
+});
+
 describe('an alert stays when it is not certain', () => {
   it.each<[string, Record<string, string>, unknown, string[]?]>([
     ['the lockfile was deleted', {}, alert(), ['package-lock.json']],
@@ -60,6 +72,7 @@ describe('an alert stays when it is not certain', () => {
     ['the alert has no range', { 'package-lock.json': lock({ ws: '8.23.0' }) }, alert({ range: undefined })],
     ['the ecosystem is another one', { 'package-lock.json': lock({ other: '1.0.0' }) }, alert({ ecosystem: 'maven' })],
     ['requirements leave the version open', { 'requirements.txt': 'flask==3.0.0\nrequests>=2\n' }, alert({ file: 'requirements.txt', ecosystem: 'pip', name: 'requests', range: '< 2.32.0' })],
+    ['requirements pin a version for one Python and not for another', { 'requirements.txt': 'requests==2.32.0; python_version >= "3.8"\nRequests>=2; python_version < "3.8"\n' }, alert({ file: 'requirements.txt', ecosystem: 'pip', name: 'requests', range: '< 2.32.0' })],
     ['a Pipfile.lock entry has no version', { 'Pipfile.lock': '{"default":{"flask":{"version":"==3.0.0"},"Requests":{"git":"https://example.com/r.git","ref":"abc"}}}' }, alert({ file: 'Pipfile.lock', ecosystem: 'pip', name: 'requests', range: '< 2.32.0' })],
     ['the lockfile names it in a way that is not understood', { 'pnpm-lock.yaml': 'packages:\n\n  /a/1.0.0:\n    resolution: {integrity: x}\n\n  registry.example.com/ws/8.1.0:\n    resolution: {integrity: x}\n' }, alert({ file: 'pnpm-lock.yaml' })],
   ])('%s', async (_, files, a, touched) => expect(await left(files, a, touched)).toBe(true));
@@ -125,5 +138,5 @@ describe('other languages', () => {
   it.each([['2.0.1', false], ['1.9.0', true]])('Rust: %s stays %s', async (version, stays) =>
     expect(await left({ 'Cargo.lock': poetry('time', version) }, alert({ file: 'Cargo.lock', ecosystem: 'rust', name: 'time', range: '< 2.0.0' }))).toBe(stays));
   it('a pinned requirement that was moved', async () =>
-    expect(await left({ 'requirements.txt': 'requests==2.32.0\n' }, alert({ file: 'requirements.txt', ecosystem: 'pip', name: 'requests', range: '< 2.32.0' }))).toBe(false));
+    expect(await left({ 'requirements.txt': 'requests==2.32.0\n    # via requests\n' }, alert({ file: 'requirements.txt', ecosystem: 'pip', name: 'requests', range: '< 2.32.0' }))).toBe(false));
 });
