@@ -13,12 +13,18 @@ function at(value: unknown, ...keys: string[]): string | undefined {
 /** Outside npm, `Typing_Extensions` and `typing-extensions` are one package. */
 const plainName = (ecosystem: Ecosystem, name: string): string => (ecosystem === 'npm' ? name : name.toLowerCase().replace(/[-_.]+/g, '-'));
 
+/** An alias is listed under its own name, and then only its address or resolution says which package it is. */
+function sourceName(d: Dep): string | undefined {
+  const from = d.resolved?.replace(/%2f/i, '/') ?? '';
+  return (/((?:@[^/]+\/)?[^/]+)\/-\/[^/]+$/.exec(from) ?? /^(@?[^@]+)@npm:/.exec(from))?.[1];
+}
+
 function isFixed(alert: unknown, file: string, deps: readonly Dep[]): boolean {
   const ecosystem = ECOSYSTEMS[at(alert, 'dependency', 'package', 'ecosystem') ?? ''];
   const name = at(alert, 'dependency', 'package', 'name');
   const range = at(alert, 'security_vulnerability', 'vulnerable_version_range');
   if (!ecosystem || !name || !range || deps.length === 0) return false;
-  const installed = deps.filter((d) => d.ecosystem === ecosystem && plainName(ecosystem, d.name) === plainName(ecosystem, name));
+  const installed = deps.filter((d) => d.ecosystem === ecosystem && (plainName(ecosystem, d.name) === plainName(ecosystem, name) || sourceName(d) === name));
   // A requirements file may name a package without a version, and then it is not in the list.
   if (installed.length === 0) return path.posix.extname(file) !== '.txt';
   return installed.every((d) => isAffected(ecosystem, d.version, range) === false);

@@ -55,6 +55,13 @@ it('the end has the last word, also over a turn that comes in after it', async (
   expect(totals(id)).toEqual([700, 70, 0, 0, 7]);
 });
 
+it('a run that failed before it could add up keeps what it had counted', async () => {
+  const id = await start();
+  await turn(id, 1, [10, 1, 100, 1000]);
+  await rec.endRun(id, { endedAt: T0 + 9, status: 'failed', iterations: 0, usage: { inputTokens: 0, outputTokens: 0 }, usd: 0, usdUncached: 0, error: 'provider down' });
+  expect(totals(id)).toEqual([10, 1, 100, 1000, 1]);
+});
+
 it('a run in progress sorts by what it used so far', async () => {
   const [busy, done] = [await start(T0), await start(T0 + 1)];
   await end(done);

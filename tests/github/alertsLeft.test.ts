@@ -56,6 +56,25 @@ describe('an alert stays when it is not certain', () => {
   ])('%s', async (_, files, a, touched) => expect(await left(files, a, touched)).toBe(true));
 });
 
+describe('a package installed under another name', () => {
+  const about = alert({ file: 'yarn.lock', name: '@acme/width', range: '< 4.2.0' });
+  const classic = (key: string, version: string, tarball = '@acme/width/-/width') => `"${key}":\n  version "${version}"\n  resolved "https://registry.yarnpkg.com/${tarball}-${version}.tgz#abc"\n\n`;
+  const berry = (key: string, version: string) => `"${key}":\n  version: ${version}\n  resolution: "@acme/width@npm:${version}"\n\n`;
+  const fixed = classic('@acme/width@^4.2.0', '4.2.0');
+  it.each<[string, string, boolean]>([
+    ['is found next to a fixed copy', fixed + classic('width-cjs@npm:@acme/width@^4.0.0', '4.1.0'), true],
+    ['is found when it is the only copy', classic('width-cjs@npm:@acme/width@^4.0.0', '4.1.0'), true],
+    ['is found where the address writes the slash as %2f', classic('width-cjs@npm:@acme/width@^4.0.0', '4.1.0', '@acme%2fwidth/-/width'), true],
+    ['is found in a newer Yarn lockfile', berry('width-cjs@npm:@acme/width@^4.0.0', '4.1.0'), true],
+    ['is fixed when that copy is', fixed + classic('width-cjs@npm:@acme/width@^4.0.0', '4.2.1'), false],
+    ['is not taken for another package', fixed + classic('width@^1.0.0', '1.0.0', 'width/-/width'), false],
+  ])('%s', async (_, text, stays) => expect(await left({ 'yarn.lock': text }, about)).toBe(stays));
+  it('stays when an old npm lockfile gives its version as a name', async () => {
+    const text = JSON.stringify({ lockfileVersion: 1, dependencies: { 'ws-old': { version: 'npm:ws@8.1.0', resolved: 'https://registry.npmjs.org/ws/-/ws-8.1.0.tgz' } } });
+    expect(await left({ 'package-lock.json': text }, alert())).toBe(true);
+  });
+});
+
 describe('other languages', () => {
   const poetry = (name: string, version: string) => `[[package]]\nname = "${name}"\nversion = "${version}"\n`;
   it.each([['2.0.1', false], ['1.9.0', true]])('Python, whichever way the name is written: %s stays %s', async (version, stays) =>

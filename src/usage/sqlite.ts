@@ -202,13 +202,14 @@ export class SQLiteRecorder implements Recorder {
     }
   }
 
+  /** A run that failed knows of less than its turns did, so a count never goes down. */
   async endRun(runId: string, o: RunOutcome): Promise<void> {
     if (!runId) return;
     this.safe(() =>
       this.db
         .prepare(
-          `UPDATE runs SET ended_at=?, status=?, iterations=?, stopped_by=?, error=?, result_url=?,
-             fell_back_to=?, input_tokens=?, output_tokens=?, cache_read=?, cache_write=?, usd=?, usd_uncached=?
+          `UPDATE runs SET ended_at=?, status=?, iterations=MAX(iterations, ?), stopped_by=?, error=?, result_url=?,
+             fell_back_to=?, input_tokens=MAX(input_tokens, ?), output_tokens=MAX(output_tokens, ?), cache_read=MAX(cache_read, ?), cache_write=MAX(cache_write, ?), usd=?, usd_uncached=?
            WHERE id=?`,
         )
         .run(

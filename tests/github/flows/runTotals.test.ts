@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { AgentResult } from '../../../src/agent/loop.js';
 import { handleIssueFix, handlePrReview } from '../../../src/github/handlers.js';
 import { SQLiteRecorder } from '../../../src/usage/sqlite.js';
 import { tracked } from '../../../src/usage/track.js';
@@ -51,4 +52,13 @@ it('a fix pays for the work it handed on, also when that was handed on again', a
   expect(ended).toEqual({ input_tokens: 6, output_tokens: 6, iterations: 6 });
   expect(live).toEqual(ended);
   expect(pr.lastEdit()).toMatch(/6 in \+ 6 out tokens/);
+});
+
+it('a fix that fails still pays for the work it handed on', async () => {
+  const add = vi.fn((r: AgentResult) => r);
+  const hand = { ...look(), toolCalls: [{ id: 's', name: 'spawn_subagent', args: { task: 'one' } }] };
+  const pr = pullRequest({ viewer: 'shipit-forge[bot]', chat: (n) => (n === 1 ? hand : n === 2 ? say('one done') : new Error('401 provider down')) });
+  pr.deps.run = { id: 'r', listen: () => () => {}, add, findings: vi.fn(), artifact: vi.fn(), output: vi.fn(), link: vi.fn(), skip: vi.fn() };
+  await expect(handleIssueFix(pr.deps, { ...AT, defaultBranch: 'main', issueNumber: 3, issueTitle: 'bug', issueBody: null })).rejects.toThrow('provider down');
+  expect(add.mock.calls.map(([r]) => r.finalText)).toEqual(['one done']);
 });

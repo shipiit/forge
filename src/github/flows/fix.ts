@@ -119,7 +119,11 @@ async function fixInto(deps: HandlerDeps, args: FixArgs, branch: string, finish:
         actionTools: ['write_file', 'edit_file', 'multi_edit', 'apply_patch'],
         onEvent: watch(deps, 'main', progress(log)),
       }),
-    );
+    ).catch((err: unknown) => {
+      // What was handed on and finished was paid for, also when the main agent fails after it.
+      for (const r of delegated) deps.run?.add(r);
+      throw err;
+    });
     for (const r of [result, ...delegated]) deps.run?.add(r);
 
     const { passed: testsPassed, output: testOutput } = await runProjectTests(deps, ws.dir);
