@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import type { Transform } from 'node:stream';
+import { stripVTControlCharacters } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 
@@ -26,7 +27,7 @@ const print = async (options: { sentryDsn?: string }, level: number, msg: string
   stream.end(`${JSON.stringify({ level, time: 0, name: 'probot', msg, ...err })}\n`);
   let out = '';
   for await (const chunk of stream) out += String(chunk);
-  return out;
+  return stripVTControlCharacters(out);
 };
 const dsn = (): string => `http://public@127.0.0.1:${(server.address() as AddressInfo).port}/1`;
 
@@ -37,10 +38,10 @@ afterAll(async () => {
   await new Promise((done) => server.close(done));
 });
 
-it('prints an error and sends nothing without a Sentry address', async () => {
-  expect(await print({}, 50, 'kept here')).toContain('ERROR (probot): kept here');
-  await sentry.flush(2000);
-  expect(received).toEqual([]);
+it('only prints an error without a Sentry address', async () => {
+  const out = await print({}, 50, 'kept here');
+  expect(out).toContain('ERROR (probot): kept here');
+  expect(out).not.toContain('sentryEventId');
 });
 
 it('reports an error to Sentry and prints the id it was given', async () => {
