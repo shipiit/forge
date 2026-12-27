@@ -85,6 +85,14 @@ export const count = (n: number, one: string, many = `${one}s`): string => `${fm
 
 const succeeded = (deeds: readonly Deed[]): number => deeds.filter((d) => d.times > d.failed).length;
 
+/** A path the model guessed may not exist, and a cut one is not a path. */
+export const wasOpened = (d: Deed): boolean => d.whole && d.times > d.failed;
+
+/** Tool calls are deleted after a while and turns are not, so none on record is not the same as none made. */
+export function noTools(tools: number, turns: number, status: string): string | undefined {
+  return tools === 0 && turns > 0 && status !== 'running' ? 'It used no tools, or the run is old enough that they were deleted.' : undefined;
+}
+
 export function openedTitle(files: readonly Deed[]): string {
   const worked = succeeded(files);
   return worked ? `Opened ${count(worked, 'file')}` : 'Tried to open files, and could not';

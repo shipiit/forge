@@ -93,6 +93,12 @@ describe('links out of stored data', () => {
   it('point at the file, escaped, on the host the run was on', () => {
     expect(fileUrl({ owner: 'a', repo: 'b', file: 'src/x y#.ts', line: 9, start_line: 4, result_url: 'https://ghe.corp/a/b/pull/1' })).toBe('https://ghe.corp/a/b/blob/HEAD/src/x%20y%23.ts#L4-L9');
     expect(fileUrl({ owner: 'a', repo: 'b', file: 'x', line: null, start_line: null, result_url: null })).toBe('https://github.com/a/b/blob/HEAD/x');
+    // A path is whatever the model asked for. It can only ever be a path.
+    for (const file of ['javascript:alert(1)', '//evil.example', 'data:text/html,<script>']) {
+      const url = fileUrl({ owner: 'a', repo: 'b', file, line: null, start_line: null, result_url: 'javascript:alert(1)' });
+      expect(new URL(url).origin).toBe('https://github.com');
+      expect(url).not.toContain('<');
+    }
   });
 });
 

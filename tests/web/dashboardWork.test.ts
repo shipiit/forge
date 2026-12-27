@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { triggerName } from '../../web/src/dashboard/lib/names.js';
-import { changedTitle, givenTo, openedTitle, reviewEnd, workOf } from '../../web/src/dashboard/lib/work.js';
+import { changedTitle, givenTo, noTools, openedTitle, wasOpened, reviewEnd, workOf } from '../../web/src/dashboard/lib/work.js';
 import type { ToolCall } from '../../web/src/dashboard/types.js';
 
 const call = (name: string, args: unknown, over: Partial<ToolCall> = {}): ToolCall => ({
@@ -77,6 +77,15 @@ describe('what a run says about itself is true', () => {
   it('counts a file as opened only when it could be', () => {
     expect(openedTitle([deed(1, 0), deed(1, 1)])).toBe('Opened 1 file');
     expect(openedTitle([deed(1, 1)])).toBe('Tried to open files, and could not');
+  });
+  it('links only to a file that was opened, by its whole path', () => {
+    expect([deed(2, 1), deed(1, 1), { ...deed(1, 0), whole: false }].map(wasOpened)).toEqual([true, false, false]);
+  });
+  it('does not take missing records for no tools: they are deleted after a while, and a first one may still be running', () => {
+    expect(noTools(0, 1, 'ok')).toMatch(/or the run is old enough/);
+    expect(noTools(0, 1, 'running')).toBeUndefined();
+    expect(noTools(0, 0, 'ok')).toBeUndefined();
+    expect(noTools(3, 1, 'ok')).toBeUndefined();
   });
   it('says a review stopped early only when it did', () => {
     const run = { flow: 'review', status: 'ok', stopped_by: 'end' };

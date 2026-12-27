@@ -3,7 +3,7 @@ import { fmtMs, fmtNum, fmtTime, shortModel } from '../../lib/format';
 import { fileUrl, targetUrl } from '../lib/links';
 import { flowName, outputName, triggerName } from '../lib/names';
 import { tokensOf } from '../lib/run';
-import { changedTitle, count, givenTo, openedTitle, reviewEnd, workOf, type Deed } from '../lib/work';
+import { changedTitle, count, givenTo, noTools, openedTitle, reviewEnd, wasOpened, workOf, type Deed } from '../lib/work';
 import type { RunDetail } from '../types';
 import { Button } from '../ui/Button';
 import { Outside } from '../ui/Outside';
@@ -28,7 +28,7 @@ function Deeds({ of, href }: { of: readonly Deed[]; href?: (text: string) => str
       {of.map((d) => (
         <li key={d.text} className="flex min-w-0 items-baseline gap-2">
           <code className="min-w-0 truncate font-mono text-[12.5px] text-text" title={d.text}>
-            <Outside url={d.whole ? href?.(d.text) : undefined}>{d.text}</Outside>
+            <Outside url={wasOpened(d) ? href?.(d.text) : undefined}>{d.text}</Outside>
           </code>
           {d.times > 1 && <span className="tnum shrink-0 text-[12px]">{d.times} times</span>}
           {d.failed > 0 && <span className="tnum shrink-0 text-[12px] text-bad">{d.failed} failed</span>}
@@ -49,6 +49,7 @@ export function HowItWorked({ detail, onShow }: { detail: RunDetail; onShow: (ta
   // Only a file on a host has an address; a run on somebody's own machine does not.
   const file = (path: string) => (target ? fileUrl({ ...run, file: path, line: null, start_line: null, result_url: target }) : undefined);
   const nothing = reviewEnd(run, turns.length);
+  const toolless = noTools(tools.length, turns.length, run.status);
 
   const steps: Array<{ title: string; body: ReactNode }> = [
     {
@@ -75,9 +76,10 @@ export function HowItWorked({ detail, onShow }: { detail: RunDetail; onShow: (ta
   if (work.files.length) steps.push({ title: openedTitle(work.files), body: <Deeds of={work.files} href={file} /> });
   if (work.looked.length) steps.push({ title: 'Searched and looked around', body: <Deeds of={work.looked} /> });
   if (work.ran.length) steps.push({ title: `Ran ${count(work.ran.length, 'command')}`, body: <Deeds of={work.ran} /> });
-  if (work.changed.length) steps.push({ title: changedTitle(work.changed), body: <Deeds of={work.changed} href={file} /> });
+  // No links: the change is on a branch of its own, and a file's address is on the default one.
+  if (work.changed.length) steps.push({ title: changedTitle(work.changed), body: <Deeds of={work.changed} /> });
   if (work.other.length) steps.push({ title: 'Used other tools', body: <Deeds of={work.other} /> });
-  if (tools.length === 0 && turns.length > 0) steps.push({ title: 'Opened nothing else', body: <p>It answered from what it was given and used no tools.</p> });
+  if (toolless) steps.push({ title: 'No tool calls on record', body: <p>{toolless}</p> });
   steps.push({
     title: run.status === 'running' ? 'Still working' : run.status === 'ok' ? 'Finished' : run.status === 'skipped' ? 'Did not go ahead' : 'Failed',
     body: (
