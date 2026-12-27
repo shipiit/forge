@@ -43,6 +43,13 @@ describe('the alerts a pull request leaves open', () => {
   });
 });
 
+describe('a package counts as removed once nothing names it', () => {
+  it('and one with a longer name does not name it', async () => expect(await left({ 'package-lock.json': lock({ 'ws-client': '1.0.0', news: '1.0.0', 'ws.js': '1.0.0' }) }, alert())).toBe(false));
+  it('and that holds for a list of requirements too', async () =>
+    expect(await left({ 'requirements.txt': 'flask==3.0.0\nrequests-mock>=1\n' }, alert({ file: 'requirements.txt', ecosystem: 'pip', name: 'requests', range: '< 2.32.0' }))).toBe(false));
+  it('and a name is taken as it is written', async () => expect(await left({ 'package-lock.json': lock({ wxs: '1.0.0' }) }, alert({ name: 'w.s' }))).toBe(false));
+});
+
 describe('an alert stays when it is not certain', () => {
   it.each<[string, Record<string, string>, unknown, string[]?]>([
     ['the lockfile was deleted', {}, alert(), ['package-lock.json']],
@@ -53,6 +60,8 @@ describe('an alert stays when it is not certain', () => {
     ['the alert has no range', { 'package-lock.json': lock({ ws: '8.23.0' }) }, alert({ range: undefined })],
     ['the ecosystem is another one', { 'package-lock.json': lock({ other: '1.0.0' }) }, alert({ ecosystem: 'maven' })],
     ['requirements leave the version open', { 'requirements.txt': 'flask==3.0.0\nrequests>=2\n' }, alert({ file: 'requirements.txt', ecosystem: 'pip', name: 'requests', range: '< 2.32.0' })],
+    ['a Pipfile.lock entry has no version', { 'Pipfile.lock': '{"default":{"flask":{"version":"==3.0.0"},"Requests":{"git":"https://example.com/r.git","ref":"abc"}}}' }, alert({ file: 'Pipfile.lock', ecosystem: 'pip', name: 'requests', range: '< 2.32.0' })],
+    ['the lockfile names it in a way that is not understood', { 'pnpm-lock.yaml': 'packages:\n\n  /a/1.0.0:\n    resolution: {integrity: x}\n\n  registry.example.com/ws/8.1.0:\n    resolution: {integrity: x}\n' }, alert({ file: 'pnpm-lock.yaml' })],
   ])('%s', async (_, files, a, touched) => expect(await left(files, a, touched)).toBe(true));
 });
 
@@ -70,7 +79,7 @@ describe('a package installed under another name', () => {
     ['is not taken for another package', fixed + classic('width@^1.0.0', '1.0.0', 'width/-/width'), false],
   ])('%s', async (_, text, stays) => expect(await left({ 'yarn.lock': text }, about)).toBe(stays));
   it('is read off the address by its last parts only', async () => {
-    const at = (resolved: string) => ({ 'package-lock.json': JSON.stringify({ lockfileVersion: 1, dependencies: { other: { version: '8.1.0', resolved } } }) });
+    const at = (resolved: string) => ({ 'package-lock.json': JSON.stringify({ lockfileVersion: 1, dependencies: { ws: { version: '8.23.0' }, other: { version: '8.1.0', resolved } } }) });
     expect(await left(at('https://user@host/ws/-/ws-8.1.0.tgz'), alert())).toBe(true);
     expect(await left(at('https://host/ws/-/deeper/ws-8.1.0.tgz'), alert())).toBe(false);
   });
@@ -94,6 +103,7 @@ describe('older pnpm lockfiles', () => {
     ['with a peer that has a scope', '/@acme/dom/17.0.1_@acme+react@17.0.1', '@acme/dom', true],
     ['with a hash for its peers', '/react-dom/17.0.1_abc123', 'react-dom', true],
     ['that is fixed', '/react-dom/17.0.2_react@17.0.1', 'react-dom', false],
+    ['from another registry, next to a fixed copy', "/ws/18.0.0:\n    resolution: {integrity: x}\n\n  registry.example.com/ws/8.1.0:\n    name: ws\n    version: 8.1.0", 'ws', true],
   ])('a package %s', async (_, key, name, stays) => expect(await left({ 'pnpm-lock.yaml': pnpm(key) }, about(name))).toBe(stays));
 });
 

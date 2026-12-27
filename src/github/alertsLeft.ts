@@ -1,4 +1,3 @@
-import path from 'node:path';
 import { readInside } from '../agent/tools/jail.js';
 import { isAffected, isLockfile, parseLockfile, type Dep, type Ecosystem } from '../scan/deps/index.js';
 
@@ -23,14 +22,25 @@ function sourceName(d: Dep): string | undefined {
   return name && scope.startsWith('@') ? `${scope}/${name}` : (name ?? scope);
 }
 
-function isFixed(alert: unknown, file: string, deps: readonly Dep[]): boolean {
+/** Whether a lockfile has this name anywhere, not counting longer names it is a part of. */
+function names(text: string, ecosystem: Ecosystem, name: string): boolean {
+  const literal = plainName(ecosystem, name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![\\w.-])${literal}(?![\\w.-])`).test(plainName(ecosystem, text));
+}
+
+interface Lockfile {
+  text: string;
+  deps: Dep[];
+}
+
+function isFixed(alert: unknown, { text, deps }: Lockfile): boolean {
   const ecosystem = ECOSYSTEMS[at(alert, 'dependency', 'package', 'ecosystem') ?? ''];
   const name = at(alert, 'dependency', 'package', 'name');
   const range = at(alert, 'security_vulnerability', 'vulnerable_version_range');
   if (!ecosystem || !name || !range || deps.length === 0) return false;
   const installed = deps.filter((d) => d.ecosystem === ecosystem && (plainName(ecosystem, d.name) === plainName(ecosystem, name) || sourceName(d) === name));
-  // A requirements file may name a package without a version, and then it is not in the list.
-  if (installed.length === 0) return path.posix.extname(file) !== '.txt';
+  // Not in the list may also mean that it has no version there, or is written in a way the parser does not know.
+  if (installed.length === 0) return !names(text, ecosystem, name);
   return installed.every((d) => isAffected(ecosystem, d.version, range) === false);
 }
 
@@ -43,15 +53,19 @@ function isFixed(alert: unknown, file: string, deps: readonly Dep[]): boolean {
  * range. In doubt it stays: repeating a fixed one is better than hiding a real one.
  */
 export async function alertsLeft(dir: string, touched: ReadonlySet<string>, alerts: readonly unknown[], log: (msg: string) => void): Promise<unknown[]> {
-  const locked = new Map<string, Dep[]>();
+  const locked = new Map<string, Lockfile>();
   const left: unknown[] = [];
   let fixed = 0;
   for (const alert of alerts) {
     const file = at(alert, 'dependency', 'manifest_path');
     if (!file || !touched.has(file)) continue;
-    const deps = locked.get(file) ?? (isLockfile(file) ? parseLockfile(file, (await readInside(dir, file)) ?? '') : []);
-    locked.set(file, deps);
-    if (isFixed(alert, file, deps)) fixed += 1;
+    let lockfile = locked.get(file);
+    if (!lockfile) {
+      const text = isLockfile(file) ? ((await readInside(dir, file)) ?? '') : '';
+      lockfile = { text, deps: parseLockfile(file, text) };
+      locked.set(file, lockfile);
+    }
+    if (isFixed(alert, lockfile)) fixed += 1;
     else left.push(alert);
   }
   if (fixed) log(`${fixed} Dependabot alert(s) are fixed by this pull request`);

@@ -153,7 +153,7 @@ export function parsePnpmLock(text: string): Dep[] {
     const resolution = isRecord(entry.resolution) ? entry.resolution : {};
     out.push({
       ecosystem: 'npm',
-      name: id.name,
+      name: str(entry.name) ?? id.name,
       version: str(entry.version) ?? id.version,
       line: lines.get(key) ?? 1,
       resolved: str(resolution.tarball) ?? str(resolution.repo),
