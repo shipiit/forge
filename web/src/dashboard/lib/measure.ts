@@ -14,3 +14,9 @@ export function change(now: number | undefined, before: number | undefined): Cha
   const pct = Math.round(((now - before) / before) * 100);
   return pct === 0 ? { pct: 0, dir: 'flat' } : { pct: Math.abs(pct), dir: pct > 0 ? 'up' : 'down' };
 }
+
+/** How much of what the models read came from the cache. Text put in the cache was read on the way in. */
+export function cacheShare(of: { cacheRead: number; cacheWrite: number; inputTokens: number }): number | undefined {
+  const read = of.cacheRead + of.cacheWrite + of.inputTokens;
+  return read ? of.cacheRead / read : undefined;
+}

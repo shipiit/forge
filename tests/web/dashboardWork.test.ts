@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { triggerName } from '../../web/src/dashboard/lib/names.js';
-import { workOf } from '../../web/src/dashboard/lib/work.js';
+import { changedTitle, givenTo, reviewEnd, workOf } from '../../web/src/dashboard/lib/work.js';
 import type { ToolCall } from '../../web/src/dashboard/types.js';
 
 const call = (name: string, args: unknown, over: Partial<ToolCall> = {}): ToolCall => ({
@@ -29,18 +29,19 @@ describe('what a run did, in the order a person asks', () => {
 
   it('names a file once, with how often it was opened and how often that failed', () => {
     const { files } = workOf([call('read_file', { path: 'a' }), call('read_file', { path: 'b' }), call('read_file', { path: 'a', offset: 9 }, { ok: 0 })]);
-    expect(files).toEqual([{ text: 'a', times: 2, failed: 1 }, { text: 'b', times: 1, failed: 0 }]);
+    expect(files).toEqual([{ text: 'a', whole: true, times: 2, failed: 1 }, { text: 'b', whole: true, times: 1, failed: 0 }]);
   });
 
   it('reads arguments that were cut off when they were stored', () => {
     const long = JSON.stringify({ path: 'src/big.ts', content: 'x'.repeat(900) }).slice(0, 600);
     expect(workOf([call('write_file', long)]).changed[0]?.text).toBe('src/big.ts');
     const cut = JSON.stringify({ command: `echo "${'y'.repeat(900)}"` }).slice(0, 600);
-    expect(workOf([call('run_bash', cut)]).ran[0]?.text).toMatch(/^echo "y+…$/);
+    expect(workOf([call('run_bash', cut)]).ran[0]).toMatchObject({ text: expect.stringMatching(/^echo "y+…$/), whole: false });
+    expect(workOf([call('write_file', long)]).changed[0]?.whole).toBe(true);
   });
 
   it.each([['not json'], ['[]'], ['null'], ['{"path":7}'], ['']])('falls back to the name of the tool for %j', (args) => {
-    expect(workOf([call('read_file', args)]).files).toEqual([{ text: 'read_file', times: 1, failed: 0 }]);
+    expect(workOf([call('read_file', args)]).files).toEqual([{ text: 'read_file', whole: false, times: 1, failed: 0 }]);
   });
 
   it('is empty when no tool was used', () => {
@@ -51,4 +52,29 @@ describe('what a run did, in the order a person asks', () => {
 it('says what set a run off, in words when there are any', () => {
   expect(triggerName('issue_comment.created')).toBe('with a comment');
   expect(triggerName('something.new')).toBe('through something.new');
+  // The Action records the event without its action, and the command line records the command.
+  expect(triggerName('issue_comment')).toBe('with a comment');
+  expect(triggerName('forge fix')).toBe('from the command line');
+});
+
+describe('what a run says about itself is true', () => {
+  const deed = (times: number, failed: number) => ({ text: 'a', whole: true, times, failed });
+  it('counts a file as changed only when a change to it worked', () => {
+    expect(changedTitle([deed(1, 0), deed(2, 1), deed(1, 1)])).toBe('Changed 2 files');
+    expect(changedTitle([deed(3, 2)])).toBe('Changed 1 file');
+    expect(changedTitle([deed(2, 2)])).toBe('Tried to change files, and could not');
+  });
+  it('says a review stopped early only when it did', () => {
+    const run = { flow: 'review', status: 'ok', stopped_by: 'end' };
+    expect(reviewEnd(run, 1)).toBe('It found nothing to report.');
+    expect(reviewEnd({ ...run, stopped_by: 'budget' }, 1)).toMatch(/stopped before it was done/);
+    expect(reviewEnd({ ...run, stopped_by: null }, 0)).toBe('There was nothing for the model to look at.');
+    expect(reviewEnd({ ...run, status: 'failed' }, 1)).toBeUndefined();
+    expect(reviewEnd({ ...run, flow: 'fix' }, 1)).toBeUndefined();
+  });
+  it('says what the model was given only when there was a model call', () => {
+    expect(givenTo('review', 0)).toBe('Nothing. No model call was recorded.');
+    expect(givenTo('review', 2)).toMatch(/^The change/);
+    expect(givenTo('fix', 2)).toMatch(/^Its instructions/);
+  });
 });

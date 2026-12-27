@@ -3,7 +3,7 @@ import { fmtMs, fmtNum, fmtTime, shortModel } from '../../lib/format';
 import { fileUrl, targetUrl } from '../lib/links';
 import { flowName, outputName, triggerName } from '../lib/names';
 import { tokensOf } from '../lib/run';
-import { workOf, type Deed } from '../lib/work';
+import { changedTitle, count, givenTo, reviewEnd, workOf, type Deed } from '../lib/work';
 import type { RunDetail } from '../types';
 import { Button } from '../ui/Button';
 import { Outside } from '../ui/Outside';
@@ -28,7 +28,7 @@ function Deeds({ of, href }: { of: readonly Deed[]; href?: (text: string) => str
       {of.map((d) => (
         <li key={d.text} className="flex min-w-0 items-baseline gap-2">
           <code className="min-w-0 truncate font-mono text-[12.5px] text-text" title={d.text}>
-            <Outside url={href?.(d.text)}>{d.text}</Outside>
+            <Outside url={d.whole ? href?.(d.text) : undefined}>{d.text}</Outside>
           </code>
           {d.times > 1 && <span className="tnum shrink-0 text-[12px]">{d.times} times</span>}
           {d.failed > 0 && <span className="tnum shrink-0 text-[12px] text-bad">{d.failed} failed</span>}
@@ -37,8 +37,6 @@ function Deeds({ of, href }: { of: readonly Deed[]; href?: (text: string) => str
     </ul>
   );
 }
-
-const count = (n: number, one: string, many = `${one}s`): string => `${fmtNum(n)} ${n === 1 ? one : many}`;
 
 /** The run told in order: what was asked, what the model was given, what it did with it, what came out. */
 export function HowItWorked({ detail, onShow }: { detail: RunDetail; onShow: (tab: string) => void }) {
@@ -50,7 +48,7 @@ export function HowItWorked({ detail, onShow }: { detail: RunDetail; onShow: (ta
   const target = targetUrl(run);
   // Only a file on a host has an address; a run on somebody's own machine does not.
   const file = (path: string) => (target ? fileUrl({ ...run, file: path, line: null, start_line: null, result_url: target }) : undefined);
-  const review = run.flow === 'review';
+  const nothing = reviewEnd(run, turns.length);
 
   const steps: Array<{ title: string; body: ReactNode }> = [
     {
@@ -65,7 +63,7 @@ export function HowItWorked({ detail, onShow }: { detail: RunDetail; onShow: (ta
       title: 'What it was given',
       body: (
         <>
-          <p>{review ? 'The change, the files it touches, the description and the discussion, all before its first turn.' : 'Its instructions and what was asked, before its first turn.'}</p>
+          <p>{givenTo(run.flow, turns.length)}</p>
           <div className="flex flex-wrap gap-2">
             {conversation && <Button onClick={() => onShow(conversation.id)}>Read every word</Button>}
             {diff && <Button onClick={() => onShow(diff.id)}>See the change</Button>}
@@ -77,7 +75,7 @@ export function HowItWorked({ detail, onShow }: { detail: RunDetail; onShow: (ta
   if (work.files.length) steps.push({ title: `Opened ${count(work.files.length, 'file')}`, body: <Deeds of={work.files} href={file} /> });
   if (work.looked.length) steps.push({ title: 'Searched and looked around', body: <Deeds of={work.looked} /> });
   if (work.ran.length) steps.push({ title: `Ran ${count(work.ran.length, 'command')}`, body: <Deeds of={work.ran} /> });
-  if (work.changed.length) steps.push({ title: `Changed ${count(work.changed.length, 'file')}`, body: <Deeds of={work.changed} href={file} /> });
+  if (work.changed.length) steps.push({ title: changedTitle(work.changed), body: <Deeds of={work.changed} href={file} /> });
   if (work.other.length) steps.push({ title: 'Used other tools', body: <Deeds of={work.other} /> });
   if (tools.length === 0 && turns.length > 0) steps.push({ title: 'Opened nothing else', body: <p>It answered from what it was given and used no tools.</p> });
   steps.push({
@@ -94,7 +92,7 @@ export function HowItWorked({ detail, onShow }: { detail: RunDetail; onShow: (ta
         {findings.length > 0 ? (
           <div><Button onClick={() => onShow('findings')}>See {count(findings.length, 'finding')}</Button></div>
         ) : (
-          review && run.status === 'ok' && <p>{run.stopped_by === 'end' ? 'It found nothing to report.' : 'It stopped before it was done, so finding nothing says little.'}</p>
+          nothing && <p>{nothing}</p>
         )}
         {outputs.length > 0 && (
           <ul className="grid gap-1 text-text">

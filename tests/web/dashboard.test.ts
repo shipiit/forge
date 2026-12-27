@@ -4,7 +4,7 @@ import { bucketsFor, niceMax, pivot, slotsFor, type SeriesRow } from '../../web/
 import { fileUrl, safeUrl, targetUrl } from '../../web/src/dashboard/lib/links.js';
 import { basePath, tokenFromHash } from '../../web/src/dashboard/lib/address.js';
 import { fmtMs, fmtUsd, shortModel } from '../../web/src/lib/format.js';
-import { change, successRate } from '../../web/src/dashboard/lib/measure.js';
+import { cacheShare, change, successRate } from '../../web/src/dashboard/lib/measure.js';
 import { readTranscript, timeline, tokensOf } from '../../web/src/dashboard/lib/run.js';
 
 const row = (bucket: string, key: string | null, usd: number): SeriesRow => ({ bucket, key, usd, runs: 1, ok: 1, failed: 0, skipped: 0, tokens: 0, usd_uncached: usd });
@@ -134,6 +134,10 @@ describe('measures', () => {
   it('do not count a skipped run as a failure', () => {
     expect(successRate({ ok: 9, failed: 1 })).toBeCloseTo(0.9);
     expect(successRate({ ok: 0, failed: 0 })).toBeUndefined();
+  });
+  it('count what was put in the cache as read, for one run and for all of them', () => {
+    expect(cacheShare({ cacheRead: 10, cacheWrite: 88, inputTokens: 2 })).toBeCloseTo(0.1);
+    expect(cacheShare({ cacheRead: 0, cacheWrite: 0, inputTokens: 0 })).toBeUndefined();
   });
   it('compare only with a period that had something in it', () => {
     expect(change(12, 10)).toEqual({ pct: 20, dir: 'up' });
