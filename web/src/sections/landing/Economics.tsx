@@ -22,7 +22,7 @@ export function Economics() {
             { I: Search, t: 'Scoped to the change', d: 'Reviewing only the files a PR touched costs a fraction of reading a whole repository.' },
             { I: RefreshCw, t: 'Bounded loops', d: 'Iterations are capped and CI auto-fix stops after two attempts. Nothing runs away overnight.' },
             { I: Server, t: 'Ten providers', d: 'Anthropic, a Claude subscription, OpenAI, Gemini, Vertex, Bedrock, Groq, Together, Ollama, or any OpenAI-compatible endpoint — with a fallback chain.' },
-            { I: Check, t: 'Capped and accounted for', d: 'Dollar limits per run and per pull request, and a limit on runs per hour, if you set them. What each run cost is in the dashboard, and under its comments if you turn that on.' },
+            { I: Check, t: 'Capped and accounted for', d: 'A dollar limit per run and a limit on runs per hour, if you set them. With usage recording on, also a limit per pull request, and what each run cost in the dashboard.' },
           ].map((e, i) => (
             <motion.div key={e.t} {...rise} transition={{ ...rise.transition, delay: (i % 3) * 0.07 }} className="bg-[rgb(11_11_14)] p-7">
               <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/5"><e.I size={18} /></span>
