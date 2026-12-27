@@ -2,12 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import yaml from 'js-yaml';
 import { defaultConfig, mergeConfig } from '../../src/config.js';
+import { liveComment } from '../../src/github/flows/live.js';
 import { CAPABILITIES, SETUP } from '../../web/src/components/navGroups.js';
 import { SEARCH_INDEX, searchDocs } from '../../web/src/components/search/searchIndex.js';
 import { NAV } from '../../web/src/dashboard/shell/nav.js';
 import { TOC } from '../../web/src/sections/github/toc.js';
 import { CAPABILITIES as RUNS } from '../../web/src/sections/landing/lib/capabilities.js';
 import { POWERS } from '../../web/src/sections/landing/lib/powers.js';
+import { PROGRESS } from '../../web/src/sections/landing/lib/progress.js';
 import { VIEWS } from '../../web/src/sections/landing/lib/tour.js';
 
 // The site's own packages are not installed where this suite runs, and no test here looks at an icon.
@@ -31,6 +33,25 @@ describe('what the landing page says can be switched on', () => {
   it('shows /steward at work', () => expect(RUNS.find((c) => c.id === 'steward')?.trigger).toContain('/steward'));
 });
 
+describe('the progress shown on the landing page', () => {
+  it('is what Forge writes in its comment', async () => {
+    let clock = 0;
+    const posted: string[] = [];
+    const octokit = { rest: { issues: { updateComment: async ({ body }: { body: string }) => { posted.push(body); } } } };
+    const live = liveComment({ octokit, log: () => {}, now: () => clock } as unknown as Parameters<typeof liveComment>[0], { owner: 'acme', repo: 'web', commentId: 1 }, (progress) => progress);
+    const tool = (phase: string, name: string, times: number): void => {
+      for (let i = 0; i < times; i++) live.heard(phase, { type: 'tool', name } as Parameters<typeof live.heard>[1]);
+    };
+    tool('finder', 'read_file', 14);
+    tool('finder', 'search', 9);
+    tool('verify', 'read_file', 2);
+    clock = 70_000;
+    tool('verify', 'read_file', 1);
+    await live.stop();
+    expect(posted.at(-1)?.replace(/<\/?sub>/g, '')).toBe(`${PROGRESS.steps.map((s) => `- ${s.isDone ? '✅' : '🔄'} ${s.label} · ${s.did}`).join('\n')}\n\n${PROGRESS.note}`);
+  });
+});
+
 describe('the guide', () => {
   it('has a section for everything in its contents, once', () => {
     expect(new Set(TOC.map(([id]) => id)).size).toBe(TOC.length);
@@ -42,7 +63,7 @@ describe('the guide', () => {
     for (const path of paths) if (path.startsWith('/github')) expect(anchors, path).toContain(path);
   });
 
-  it.each([['steward', 'steward'], ['mcp', 'mcp'], ['signed commits', 'approvals'], ['reproduce', 'proof'], ['dashboard', 'dashboard'], ['approve', 'approvals']])('is found by searching for %s', (typed, id) => {
+  it.each([['steward', 'steward'], ['mcp', 'mcp'], ['signed commits', 'approvals'], ['reproduce', 'proof'], ['dashboard', 'dashboard'], ['approve', 'approvals'], ['what forge read', 'dashboard'], ['live progress', 'config'], ['spend cap', 'cost']])('is found by searching for %s', (typed, id) => {
     expect(searchDocs(typed)[0]?.path).toBe(`/github#${id}`);
   });
 });
@@ -53,6 +74,8 @@ describe('the tour of the dashboard', () => {
     for (const v of VIEWS) expect(pages, v.label).toContain(v.label);
     expect(new Set(VIEWS.map((v) => v.label)).size).toBe(VIEWS.length);
   });
+
+  it('shows how a run worked', () => expect(VIEWS.find((v) => v.label === 'Runs')?.text).toContain('opened'));
 
   it('describes each picture for those who cannot see it', () => {
     for (const v of VIEWS) {

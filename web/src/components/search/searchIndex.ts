@@ -157,7 +157,7 @@ export const SEARCH_INDEX: SearchEntry[] = [
     section: 'Configure',
     title: 'Configuration',
     summary: 'agent.yml, environment variables, trigger filters, and the FORGE.md / REVIEW.md instruction files.',
-    keywords: ['config', 'agent.yml', 'env', 'filters', 'regex', 'FORGE.md', 'REVIEW.md', 'trigger_phrase', 'max_nits'],
+    keywords: ['config', 'agent.yml', 'env', 'filters', 'regex', 'FORGE.md', 'REVIEW.md', 'trigger_phrase', 'max_nits', 'live progress', 'live_progress'],
   },
   {
     path: '/github#commands',
@@ -191,15 +191,15 @@ export const SEARCH_INDEX: SearchEntry[] = [
     path: '/github#dashboard',
     section: 'For teams',
     title: 'Dashboard',
-    summary: 'Runs, findings, deliveries, spend and tools, served by the agent from your own disk.',
-    keywords: ['dashboard', 'usage', 'accounts', 'sign in', 'metrics', 'FORGE_USAGE_DB', 'csv', 'analytics'],
+    summary: 'Runs and how each one worked, findings, deliveries, spend and tools, served by the agent from your own disk.',
+    keywords: ['dashboard', 'how it worked', 'what forge read', 'cloudflare access', 'proxy', 'usage', 'accounts', 'sign in', 'metrics', 'FORGE_USAGE_DB', 'csv', 'analytics'],
   },
   {
     path: '/github#cost',
     section: 'For teams',
     title: 'Cost control',
-    summary: 'Prompt caching, tool allowlists, compaction, and and bounded loops, with what a run cost under its comments if you ask for it.',
-    keywords: ['cost', 'price', 'tokens', 'cache', 'caching', 'budget', 'cheap', 'spend', 'billing'],
+    summary: 'Prompt caching, tool allowlists, compaction, spend caps and bounded loops, with what a run cost under its comments if you ask for it.',
+    keywords: ['cost', 'price', 'tokens', 'cache', 'caching', 'budget', 'cheap', 'spend', 'spend cap', 'spend_cap_per_pull_usd', 'billing'],
   },
   {
     path: '/github#faq',

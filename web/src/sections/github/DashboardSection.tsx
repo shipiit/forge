@@ -22,7 +22,7 @@ npx forge dashboard --db .forge/usage.db    # http://localhost:4300`}
         <Triggers
           rows={[
             ['Overview', 'This period against the one before, and what needs a look right now.'],
-            ['Runs', 'Every run with its turns, tool calls and conversation.'],
+            ['Runs', 'Every run, and how it worked: what it was given, the files it opened, what it searched, ran and changed. Its pull request or issue is one click away.'],
             ['Findings', 'By severity, rule and file, with the suggested change.'],
             ['Delivered', 'Commits, pull requests and issues day by day, with the run behind each and its cost.'],
             ['Spend', 'By model, work, repository, person, trigger or skill.'],
@@ -34,6 +34,13 @@ npx forge dashboard --db .forge/usage.db    # http://localhost:4300`}
         Filters live in the address, so a view can be sent to a colleague. Runs and findings export to CSV as filtered.
         Transcripts are kept for 14 days, tool calls and diffs for 90. On a hosted App it is at{' '}
         <code className="text-white/70">/usage</code>.
+      </p>
+
+      <h3 className="mt-10 text-sm font-semibold text-text">On a public address</h3>
+      <p className="mt-3 max-w-3xl text-sm leading-relaxed text-muted">
+        You can put a sign-in of your own in front of it: Cloudflare Access, an OAuth proxy or a VPN. Leave{' '}
+        <code className="text-white/70">/api/github/webhooks</code> open, because GitHub cannot sign in there. Forge refuses
+        any delivery that is not signed with your webhook secret.
       </p>
 
       <h3 className="mt-10 text-sm font-semibold text-text">Who can see it</h3>
