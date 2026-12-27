@@ -1,5 +1,6 @@
 import { motion } from 'framer-motion';
 import { ShieldAlert, GitPullRequest, Check } from 'lucide-react';
+import { PROGRESS } from './lib/progress';
 import { rise } from './motion';
 
 export function Shipped() {
@@ -25,7 +26,18 @@ export function Shipped() {
                 <div className="bg-rose-400/10 px-3 py-1.5 text-rose-200">- request(target, (r) =&gt; r.pipe(res))</div>
                 <div className="bg-emerald-400/10 px-3 py-1.5 text-emerald-200">+ request(validateUrl(target), (r) =&gt; r.pipe(res))</div>
               </div>
-              <p className="text-sm text-muted">URL was fully attacker-controlled. Suggested an all-listed validator + a regression test.</p>
+              <p className="text-sm text-muted">URL was fully attacker-controlled. Suggested an allow-listed validator + a regression test.</p>
+              <div className="border-t border-white/[0.08] pt-5">
+                <div className="text-xs uppercase tracking-[0.18em] text-muted">While it was working</div>
+                <ul className="mt-3 space-y-1.5 text-sm">
+                  {PROGRESS.steps.map((s) => (
+                    <li key={s.label}>
+                      {s.isDone ? '✅' : '🔄'} {s.label} <span className="text-muted">· {s.did}</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-3 text-xs text-muted">{PROGRESS.note}</p>
+              </div>
             </div>
           </motion.div>
 

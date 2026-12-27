@@ -98,6 +98,10 @@ lists yours, ends any of them, and shows the recent activity on your account.
 Serve it over https. The session cookie is then marked `Secure`, and the
 browser is told to use nothing else. Behind a proxy, pass `X-Forwarded-Proto`.
 
+You can put a sign-in of your own in front of it: Cloudflare Access, an OAuth
+proxy or a VPN. Leave `/api/github/webhooks` open, because GitHub cannot sign
+in there. Forge refuses any delivery not signed with your webhook secret.
+
 > **Pointing a browser at somebody else's agent?** The dashboard page is also
 > published on our site, and that copy asks for the address of your agent when
 > you sign in: `https://your-server/usage`. Your server has to allow the origin

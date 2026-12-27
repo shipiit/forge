@@ -1,6 +1,7 @@
 import delivered from '../tour/delivered.webp';
 import findings from '../tour/findings.webp';
 import overview from '../tour/overview.webp';
+import runs from '../tour/runs.webp';
 import spend from '../tour/spend.webp';
 import tools from '../tour/tools.webp';
 
@@ -20,6 +21,13 @@ export const VIEWS: TourView[] = [
     text: 'This period against the one before, and a short list of what to look at: new critical findings, repeated failures, tools that often fail.',
     image: overview,
     alt: 'The Overview page: runs, cost and findings compared with the period before, a chart over time, and a list of what needs attention.',
+  },
+  {
+    label: 'Runs',
+    question: 'How did it get there?',
+    text: 'What a run was asked and given, the files it opened, what it searched, ran and changed, and what came out. Its pull request is one click away.',
+    image: runs,
+    alt: 'The page of one run: its result, cost and time, then step by step what it was asked, what it was given, and the five files it opened.',
   },
   {
     label: 'Findings',

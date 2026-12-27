@@ -185,7 +185,8 @@ scan_block_on: high       # critical | high | medium | low | none
 
 Caching is what makes this affordable: the system prompt, every tool schema
 and the growing transcript are cached, and repeated context bills at roughly a
-tenth of the input rate. A review of a small pull request is cents.
+tenth of the input rate. A review of a small pull request is cents;
+a large one, read in depth by a top model, can be about a dollar.
 
 `FORGE_SPEND_CAP_RUN` is enforced **inside** the loop — it stops before the
 turn that would cross it, rather than reporting an overspend afterwards.

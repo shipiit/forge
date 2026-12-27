@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.6.0
 
 - **The dashboard tells how a run worked.** A run opens on what was asked, what the model was given, the files it opened, what
   it searched, ran and changed, and what came out. The pull request or issue is one click away, from the list too.
@@ -25,7 +25,8 @@
 - **Progress in the comment.** Reviews, fixes, CI fixes and answers show which step they are on, and how much is done, in the
   comment that becomes the result. A run that fails says so there instead of claiming to be working for ever.
   `live_progress: false` turns it off; a mention is then answered in one new comment, as before.
-- **Website:** three ways to start near the top, a guide grouped by task, and a section for people who come from Claude Code.
+- **Website:** three ways to start near the top, a guide grouped by task, and a section for people who come from
+  Claude Code. The tour shows how a run worked, and the answer about cost no longer promises cents for every review.
 - **Security updates of packages**, among them `vite`, `cross-spawn`, `ws` and `react-router`. The Sentry client behind
   `SENTRY_DSN` goes from version 8 to 10.
 

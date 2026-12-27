@@ -680,7 +680,7 @@ What it answers:
 | Page | Question it answers |
 |---|---|
 | **Overview** | What did this month cost against the one before, is it working, and what needs a look right now? |
-| **Runs** | Every run, sorted and searched on the server, with its turns, tool calls and conversation. |
+| **Runs** | Every run, and how it worked: what it was given, the files it opened, what it searched, ran and changed. Its pull request or issue is one click away. |
 | **Findings** | What reviews and audits reported, by severity, rule and file, with the suggested change. |
 | **Delivered** | The commits, pull requests and issues that came out of it. |
 | **Spend** | Where the money goes, by model, work, repository, person, trigger or skill. |
