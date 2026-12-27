@@ -16,13 +16,45 @@ export interface ApprovalPolicy {
   paths: string[];
   /** Never these, besides the ones nobody can take off the list. */
   protectedPaths: string[];
+  /** Stricter terms for some files, on top of the rest. Absent when the setting is. */
+  rules?: ApprovalRule[];
+  /** Asked of the model about a change nothing else speaks against. */
+  questions?: ApprovalQuestions;
 }
+
+/** Every rule that covers a changed file applies, so one can only ask for more than another. */
+export type ApprovalRule =
+  | { paths: string[]; /** People who have to approve. */ people?: number; /** Changed lines in these files. */ maxLines?: number }
+  | 'unreadable';
+
+/** A person looks unless the answer to every one is no. */
+export type ApprovalQuestions = string[] | 'unreadable';
+
+const MAX_QUESTIONS = 10;
+const MAX_QUESTION_LENGTH = 500;
 
 export const NO_APPROVALS: ApprovalPolicy = { mode: 'off', maxLines: 200, paths: [], protectedPaths: [] };
 const LINE_CEILING = 1000;
 
 /** What decides who may merge, and what runs with the repository's secrets. */
 const ALWAYS_PROTECTED = ['.github/**', '**/CODEOWNERS', 'CODEOWNERS', '.gitmodules', '**/.gitattributes', '.gitattributes'];
+
+function parseRule(raw: unknown): ApprovalRule {
+  if (typeof raw !== 'object' || raw === null) return 'unreadable';
+  const paths: unknown = Reflect.get(raw, 'paths');
+  const people: unknown = Reflect.get(raw, 'people');
+  const lines: unknown = Reflect.get(raw, 'max_lines');
+  const isGlob = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
+  const isCount = (v: unknown): v is number | undefined => v === undefined || (Number.isInteger(v) && Number(v) >= 1);
+  if (!Array.isArray(paths) || paths.length === 0 || !paths.every(isGlob)) return 'unreadable';
+  if (!isCount(people) || !isCount(lines) || (people === undefined && lines === undefined)) return 'unreadable';
+  return { paths, ...(people === undefined ? {} : { people }), ...(lines === undefined ? {} : { maxLines: lines }) };
+}
+
+function parseQuestions(raw: unknown): ApprovalQuestions {
+  const isQuestion = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '' && v.length <= MAX_QUESTION_LENGTH;
+  return Array.isArray(raw) && raw.length <= MAX_QUESTIONS && raw.every(isQuestion) ? raw.map((q) => q.trim()) : 'unreadable';
+}
 
 /** Read `approvals:` from agent.yml. Anything but a mapping leaves it off. */
 export function parseApprovals(raw: unknown): ApprovalPolicy {
@@ -32,12 +64,16 @@ export function parseApprovals(raw: unknown): ApprovalPolicy {
   const mode = get('mode');
   const lines = get('max_lines');
   const paths = globs(get('paths'));
+  const rules = get('rules');
+  const questions = get('questions');
   return {
     mode: mode === 'off' || mode === false ? 'off' : mode === 'approve' ? 'approve' : 'check',
     maxLines: typeof lines === 'number' && Number.isFinite(lines) ? Math.min(LINE_CEILING, Math.max(1, Math.trunc(lines))) : NO_APPROVALS.maxLines,
     // A limit that cannot be read has to stay a limit, so it matches nothing.
     paths: get('paths') !== undefined && paths.length === 0 ? ['\0'] : paths,
     protectedPaths: globs(get('protected')),
+    ...(rules === undefined ? {} : { rules: Array.isArray(rules) ? rules.map(parseRule) : ['unreadable' as const] }),
+    ...(questions === undefined ? {} : { questions: parseQuestions(questions) }),
   };
 }
 
@@ -59,14 +95,19 @@ export interface ApprovalFacts {
   rulePaths: string[];
 }
 
+interface FileChange {
+  /** Its name before and after, which differ when it moved. */
+  names: string[];
+  lines: number;
+}
+
 /**
  * The files a diff touches under both their names, and how many lines change.
  * `unreadable` is set when a file is listed without its content: a binary, a
  * pure rename or mode change, or a name git had to quote.
  */
-function readDiff(diff: string): { files: Set<string>; lines: number; unreadable: boolean } {
-  const files = new Set<string>();
-  let lines = 0;
+function readDiff(diff: string): { files: FileChange[]; unreadable: boolean } {
+  const files: FileChange[] = [];
   let unreadable = false;
   for (const section of diff.split(/^diff --git /m).slice(1)) {
     const hunks = section.search(/^@@ /m);
@@ -78,10 +119,34 @@ function readDiff(diff: string): { files: Set<string>; lines: number; unreadable
       unreadable = true;
       continue;
     }
-    for (const name of [from[1], to[1]]) if (name) files.add(name.trimEnd());
-    lines += section.slice(hunks).match(/^[+-]/gm)?.length ?? 0;
+    const names = [from[1], to[1]].flatMap((name) => (name ? [name.trimEnd()] : []));
+    files.push({ names: [...new Set(names)], lines: section.slice(hunks).match(/^[+-]/gm)?.length ?? 0 });
   }
-  return { files, lines, unreadable };
+  return { files, unreadable };
+}
+
+const linesIn = (files: FileChange[]): number => files.reduce((sum, f) => sum + f.lines, 0);
+const covered = (paths: string[], files: FileChange[]): FileChange[] => files.filter((f) => f.names.some((name) => matchesPath(paths, name)));
+
+/** How many people have to approve, whatever the review says. */
+export function peopleNeeded(policy: ApprovalPolicy, diff: string): number {
+  const { files, unreadable } = readDiff(diff);
+  const asked = (policy.rules ?? []).flatMap((rule) => {
+    if (rule === 'unreadable' || rule.people === undefined) return [];
+    // A file whose name cannot be read may be one of those the rule is about.
+    return unreadable || covered(rule.paths, files).length ? [rule.people] : [];
+  });
+  return Math.max(0, ...asked);
+}
+
+/** What the rules for some folders have against it, apart from the people they ask for. */
+function brokenRules(rules: ApprovalRule[], files: FileChange[]): string[] {
+  const over = rules.flatMap((rule) => {
+    if (rule === 'unreadable' || rule.maxLines === undefined) return [];
+    const lines = linesIn(covered(rule.paths, files));
+    return lines > rule.maxLines ? [`it changes ${lines} lines in ${list(rule.paths)}, and the limit there is ${rule.maxLines}`] : [];
+  });
+  return rules.includes('unreadable') ? ['`approvals.rules` in `.github/agent.yml` has a rule that cannot be read', ...over] : over;
 }
 
 const list = (files: string[]): string =>
@@ -89,14 +154,15 @@ const list = (files: string[]): string =>
 
 /** Why a person has to look at it. Empty when nothing speaks against going without one. */
 export function reasonsAgainst(policy: ApprovalPolicy, f: ApprovalFacts): string[] {
-  const { files, lines, unreadable } = readDiff(f.diff);
-  const all = [...files];
+  const { files, unreadable } = readDiff(f.diff);
+  const lines = linesIn(files);
+  const all = [...new Set(files.flatMap((file) => file.names))];
   const locked = [...ALWAYS_PROTECTED, ...policy.protectedPaths, ...f.rulePaths.flatMap((p) => [p, `${p.replace(/\/$/, '')}/**`])];
   const isProtected = all.filter((file) => matchesPath(locked, file));
   const outside = policy.paths.length ? all.filter((file) => !matchesPath(policy.paths, file)) : [];
   const open = f.findings.filter((x) => !x.preExisting && x.severity !== 'info').length;
   return [
-    files.size === 0 && !unreadable ? 'there is nothing in it to review' : '',
+    files.length === 0 && !unreadable ? 'there is nothing in it to review' : '',
     f.incomplete ? `the review did not finish: ${f.incomplete}` : '',
     f.whole ? '' : 'only part of it was reviewed',
     open ? `it has ${open} open finding${open === 1 ? '' : 's'}` : '',
@@ -108,5 +174,6 @@ export function reasonsAgainst(policy: ApprovalPolicy, f: ApprovalFacts): string
     lines > policy.maxLines ? `it changes ${lines} lines, and the limit is ${policy.maxLines}` : '',
     isProtected.length ? `it changes protected files: ${list(isProtected)}` : '',
     outside.length ? `it changes files the policy does not cover: ${list(outside)}` : '',
+    ...brokenRules(policy.rules ?? [], files),
   ].filter(Boolean);
 }

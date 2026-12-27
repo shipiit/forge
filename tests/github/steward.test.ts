@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mergeConfig } from '../../src/config.js';
+import { defaultConfig, mergeConfig } from '../../src/config.js';
 import { GATED_EVENTS } from '../../src/github/permissions.js';
 import { planWork } from '../../src/github/plan.js';
 import { parseSteward, renderSteward, type StewardState } from '../../src/github/steward.js';
@@ -71,5 +71,53 @@ describe('its state', () => {
     expect(text).not.toContain('- line 3\n');
     expect(text).toContain('/steward stop');
     expect(renderSteward({ on: false, pushes: 1, log: [] }, 10)).toContain('`/steward`');
+  });
+});
+
+describe('starting by itself', () => {
+  const opened = (over = {}, action = 'opened') => ({ action, pull_request: pull({ user: { login: 'ann' }, draft: false, head: { ref: 'f', sha: 'h', repo: { full_name: 'o/r' } }, ...over }) });
+  const auto = { steward_auto: true };
+
+  it('is off unless the repository asks for it', () => {
+    expect(plan('pull_request', opened())).toEqual([]);
+    expect(plan('pull_request', opened(), { steward_auto: { people: false, bots: ['renovate'] } })).toEqual([]);
+  });
+
+  it.each(['opened', 'reopened', 'ready_for_review', 'synchronize'])('is considered when a pull request is %s', (action) => {
+    expect(plan('pull_request', opened({}, action), auto)).toEqual(['steward:auto#7 writes']);
+  });
+
+  it.each<[string, object, string]>([
+    ['a draft', { draft: true }, 'opened'],
+    ['a fork', { head: { ref: 'f', sha: 'h', repo: { full_name: 'eve/r' } } }, 'opened'],
+    ['a deleted fork', { head: { ref: 'f', sha: 'h', repo: null } }, 'opened'],
+    ['a bot', { user: { login: 'dependabot[bot]' } }, 'opened'],
+    ['a new label', {}, 'labeled'],
+  ])('is not considered for %s', (_what, over, action) => {
+    expect(plan('pull_request', opened(over, action), auto)).toEqual([]);
+  });
+
+  it('does not outlive the switch that turns the steward off', () => {
+    expect(plan('pull_request', opened(), { ...auto, steward: false })).toEqual([]);
+  });
+
+  it.each<[unknown, object]>([
+    [undefined, { people: false, bots: [] }],
+    [true, { people: true, bots: [] }],
+    [false, { people: false, bots: [] }],
+    [{ people: true, bots: ['dependabot', 'renovate[bot]'] }, { people: true, bots: ['dependabot', 'renovate[bot]'] }],
+    [{ bots: ['dependabot', 3] }, { people: false, bots: ['dependabot'] }],
+    [{ people: 'yes' }, { people: false, bots: [] }],
+    ['always', { people: false, bots: [] }],
+    [null, { people: false, bots: [] }],
+  ])('reads %j', (raw, expected) => {
+    expect(mergeConfig({ steward_auto: raw }, defaultConfig({})).stewardAuto).toEqual(expected);
+  });
+
+  it('can be the default of a whole server, which a repository can refuse', () => {
+    const base = defaultConfig({ FORGE_STEWARD_AUTO: '1' });
+    expect(base.stewardAuto.people).toBe(true);
+    expect(mergeConfig({}, base).stewardAuto.people).toBe(true);
+    expect(mergeConfig({ steward_auto: false }, base).stewardAuto).toEqual({ people: false, bots: [] });
   });
 });

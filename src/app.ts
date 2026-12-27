@@ -3,7 +3,7 @@ import type { Context, Probot } from 'probot';
 import { describeSandbox, detectBackend, sandboxMode } from './agent/sandbox.js';
 import { defaultConfig, mergeConfig, type ForgeConfig } from './config.js';
 import { execute, handlerDeps, scopedToken } from './github/execute.js';
-import { mayTrigger } from './github/permissions.js';
+import { botsThatMayStart, mayTrigger } from './github/permissions.js';
 import { planWork } from './github/plan.js';
 import type { OctokitLike } from './github/pr.js';
 import { chooseProvider, createLLMClientOrStub } from './providers/index.js';
@@ -16,7 +16,7 @@ import { redactSecrets } from './util/resilience.js';
 const provider = (): ProviderId => chooseProvider(process.env.LLM_PROVIDER);
 
 /** Every event that can start work. What each one starts is decided in `github/plan.ts`. */
-const EVENTS = [
+export const EVENTS = [
   'issues',
   'issue_comment',
   'pull_request',
@@ -46,7 +46,7 @@ async function onEvent(context: Context): Promise<void> {
 
   const log = (msg: string) => context.log.info(redactSecrets(msg));
   const octokit = context.octokit as unknown as OctokitLike;
-  if (!(await mayTrigger(octokit, context.name, context.payload, log, config.allowedBots))) return;
+  if (!(await mayTrigger(octokit, context.name, context.payload, log, botsThatMayStart(context.name, config)))) return;
 
   const { payload } = context;
   const action = 'action' in payload && typeof payload.action === 'string' ? `.${payload.action}` : '';

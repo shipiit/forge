@@ -1,12 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { CANDIDATES, FINAL_FRAME, LOOP_MS, SCANNERS, STAGES, frameAt } from '../../web/src/sections/landing/lib/preview-script.js';
-import { HUB_TABS } from '../../web/src/sections/landing/lib/hub.js';
 import { FLOW_NODES, FLOW_STEPS, SPECIALISTS } from '../../web/src/sections/landing/lib/flow.js';
 import { COMPARISON, PRODUCTS } from '../../web/src/sections/landing/lib/comparison.js';
+import { PROJECT_CONTEXT_FILES, REVIEW_INSTRUCTIONS_FILE } from '../../src/github/conventions.js';
 import { FINDER_FOCUS } from '../../src/github/verify.js';
 import { CAPABILITIES } from '../../web/src/sections/landing/lib/capabilities.js';
-import { READ_ONLY, SKILL_DEMOS, WRITE } from '../../web/src/sections/landing/lib/skills-demo.js';
 import { BEATS, PACKAGES, findingsShown, packageState } from '../../web/src/sections/landing/lib/supply-chain.js';
+import { HUB_TABS } from '../../web/src/sections/landing/lib/hub.js';
+import { READ_ONLY, SKILL_DEMOS, WRITE } from '../../web/src/sections/landing/lib/skills-demo.js';
 import { BUILT_IN_SKILLS } from '../../src/agent/skills.js';
 import { editToolset, reviewToolset } from '../../src/agent/tools/registry.js';
 
@@ -93,11 +94,17 @@ describe('the comparison', () => {
     for (const row of COMPARISON) expect(row.forge.kind, row.feature).not.toBe('unknown');
   });
 
+  it('claims for Forge only the project files Forge reads', () => {
+    const rules = COMPARISON.find((r) => r.feature === 'Repository rules for the reviewer')?.forge;
+    const named = rules?.kind === 'yes' ? (rules.text ?? '').match(/\w+\.md/g) : [];
+    expect(named?.filter((f) => ![...PROJECT_CONTEXT_FILES, REVIEW_INSTRUCTIONS_FILE].includes(f))).toEqual([]);
+    expect(named).toContain('REVIEW.md');
+  });
+
   it('has unique feature rows', () => {
     expect(new Set(COMPARISON.map((r) => r.feature)).size).toBe(COMPARISON.length);
   });
 });
-
 
 describe('the skills demo', () => {
   it('shows every built-in skill and no skill that does not exist', () => {

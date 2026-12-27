@@ -24,14 +24,21 @@ export function skillsFor(deps: HandlerDeps, cwd: string) {
 
 /**
  * The event listener for one agent segment: records it when a run is being
- * tracked, and keeps whatever logging the call site already did either way.
+ * tracked, shows it when a comment follows along, and keeps whatever logging
+ * the call site already did either way.
  */
 export function watch(
   deps: HandlerDeps,
   phase = 'main',
   onEvent?: (e: AgentEvent) => void,
 ): ((e: AgentEvent) => void) | undefined {
-  return deps.run ? deps.run.listen(phase, onEvent) : onEvent;
+  const { live } = deps;
+  const listen = deps.run ? deps.run.listen(phase, onEvent) : onEvent;
+  if (!live) return listen;
+  return (e) => {
+    live.heard(phase, e);
+    listen?.(e);
+  };
 }
 
 /**

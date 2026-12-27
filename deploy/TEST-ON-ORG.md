@@ -31,12 +31,12 @@ Go to **https://github.com/organizations/shipiit/settings/apps/new** and fill in
 | Issues | **Read and write** |
 | Pull requests | **Read and write** |
 | Metadata | Read-only (automatic) |
-| Checks | Read-only |
+| Checks | **Read and write** |
 
 Organization & Account permissions: **No access**.
 
 **Subscribe to events** (these appear after you set the permissions above):
-✅ Issues · ✅ Issue comment · ✅ Pull request · ✅ Pull request review · ✅ Pull request review comment
+✅ Issues · ✅ Issue comment · ✅ Pull request · ✅ Pull request review · ✅ Pull request review comment · ✅ Push · ✅ Release · ✅ Repository dispatch
 
 **Where can this GitHub App be installed?** → **Only on this account** (keeps it private to `shipiit`).
 

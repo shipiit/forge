@@ -19,12 +19,27 @@ const PERMISSIONS: { scope: string; access: string; unlocks: string[] }[] = [
   {
     scope: 'Checks',
     access: 'Read & write',
-    unlocks: ['Post the review check run', 'Write the severity table and annotations'],
+    unlocks: ['Post the review, scan and approval checks', 'Write the severity table and annotations'],
   },
   {
     scope: 'Actions',
-    access: 'Read',
+    access: 'Read & write',
     unlocks: ['Read failing CI logs so it can auto-fix a red build'],
+  },
+  {
+    scope: 'Workflows',
+    access: 'Read & write',
+    unlocks: ['Push a fix that changes a file in .github/workflows'],
+  },
+  {
+    scope: 'Commit statuses',
+    access: 'Read',
+    unlocks: ['Read results from CI systems that use the older status API'],
+  },
+  {
+    scope: 'Dependabot alerts',
+    access: 'Read',
+    unlocks: ['Include live advisories in reviews and audits'],
   },
   {
     scope: 'Metadata',

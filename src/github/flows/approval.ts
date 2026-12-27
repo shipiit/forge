@@ -1,20 +1,15 @@
-import { reasonsAgainst } from '../approval.js';
+import { peopleNeeded, reasonsAgainst } from '../approval.js';
 import { isBot, isMine, whoAmI } from '../identity.js';
 import { hasWriteAccess } from '../permissions.js';
 import type { ReviewFinding } from '../review.js';
 import { trustedPaths } from './agentRun.js';
+import { listReviews, peopleSay, postVerdict, verdict, type ApprovalAt as At } from './approvalPeople.js';
+import { reasonsFromQuestions } from './approvalQuestions.js';
 import { DISPLAY, type HandlerDeps } from './deps.js';
 import type { PullRequest } from './review.js';
 
-export const APPROVAL_CHECK = `${DISPLAY} approval`;
 /** One page of commits. A longer pull request is not one to approve unseen. */
 const MAX_COMMITS = 100;
-
-interface At {
-  owner: string;
-  repo: string;
-  pullNumber: number;
-}
 
 interface Approval {
   id: number;
@@ -26,16 +21,8 @@ const text = (v: unknown): string | undefined => (typeof v === 'string' ? v : un
 
 /** Forge's own approvals that still count. */
 async function ownApprovals(deps: HandlerDeps, at: At): Promise<Approval[]> {
-  const route = 'GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews';
-  const params = { owner: at.owner, repo: at.repo, pull_number: at.pullNumber, per_page: 100 };
   const me = await whoAmI(deps.octokit);
-  const reviews: unknown = (await deps.octokit.paginate?.<unknown>(route, params)) ?? (await deps.octokit.request(route, params)).data;
-  if (!Array.isArray(reviews)) return [];
-  return reviews.flatMap((r: unknown) => {
-    const id = field(r, 'id');
-    const mine = isMine({ login: text(field(field(r, 'user'), 'login')) }, me);
-    return mine && field(r, 'state') === 'APPROVED' && typeof id === 'number' ? [{ id, sha: text(field(r, 'commit_id')) ?? '' }] : [];
-  });
+  return (await listReviews(deps, at)).filter((r) => r.state === 'APPROVED' && isMine({ login: r.login }, me));
 }
 
 async function dismiss(deps: HandlerDeps, at: At, approvals: Approval[], message: string): Promise<void> {
@@ -91,6 +78,8 @@ export interface Reviewed {
   whole: boolean;
   findings: ReviewFinding[];
   incomplete?: string;
+  /** USD the run may still spend. */
+  leftUsd: number;
 }
 
 /** Apply the repository's approval policy to a review that was just posted. */
@@ -114,14 +103,25 @@ export async function settleApproval(deps: HandlerDeps, r: Reviewed): Promise<vo
     ownWork: await isOwnWork(deps, at),
     rulePaths: trustedPaths(deps),
   });
+  const needed = peopleNeeded(policy, r.diff);
+  // Only what would go in without a person is worth a model call.
+  if (!reasons.length && !needed) reasons.push(...(await reasonsFromQuestions(deps, policy.questions, r.diff, r.leftUsd)));
   const latest = await now();
   if (latest.head.sha !== sha || latest.base.ref !== pr.base.ref || latest.state === 'closed') reasons.push('it changed while it was being reviewed');
+
+  const said = await peopleSay(deps, at, { sha, author }).catch((err: unknown) => {
+    deps.log(`could not read the reviews: ${err instanceof Error ? err.message : 'unknown'}`);
+    reasons.push('GitHub did not say who has reviewed it');
+    return { approved: [], against: [] };
+  });
+  // An approval by Forge would count as one of the people a rule asks for.
+  const mayApprove = !reasons.length && !needed && !said.against.length;
 
   let problem = '';
   if (policy.mode === 'approve') {
     try {
       const mine = await ownApprovals(deps, at);
-      if (reasons.length) {
+      if (!mayApprove) {
         await dismiss(deps, at, mine, 'This pull request needs a person to look at it.');
       } else if (!mine.some((a) => a.sha === sha)) {
         await deps.octokit.rest.pulls.createReview({
@@ -135,30 +135,10 @@ export async function settleApproval(deps: HandlerDeps, r: Reviewed): Promise<vo
       }
     } catch (err) {
       deps.log(`approval: ${err instanceof Error ? err.message : 'unknown'}`);
-      problem = reasons.length
+      problem = !mayApprove
         ? '⚠️ Forge could not withdraw its earlier approval. Dismiss it by hand; the run log says why.'
         : '⚠️ Forge could not approve it. The run log says why; often the repository or its token does not allow it.';
     }
   }
-  await report(deps, at, sha, reasons, problem);
-}
-
-async function report(deps: HandlerDeps, at: At, sha: string, reasons: string[], problem: string): Promise<void> {
-  const verdict = reasons.length
-    ? `A person needs to review this:\n\n${reasons.map((why) => `- ${why}`).join('\n')}`
-    : 'The review found nothing, and the change is within the limits this repository set.';
-  try {
-    await deps.octokit.rest.checks.create?.({
-      owner: at.owner,
-      repo: at.repo,
-      head_sha: sha,
-      name: APPROVAL_CHECK,
-      status: 'completed',
-      // GitHub lets `neutral` pass a required check, so a "no" has to be this.
-      conclusion: reasons.length ? 'action_required' : 'success',
-      output: { title: reasons.length ? 'Needs a person' : 'Within the approval policy', summary: [problem, verdict].filter(Boolean).join('\n\n') },
-    });
-  } catch (err) {
-    deps.log(`approval check not posted: ${err instanceof Error ? err.message : 'unknown'}`);
-  }
+  await postVerdict(deps, at, sha, verdict(reasons, needed, said), problem);
 }

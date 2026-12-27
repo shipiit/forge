@@ -5,6 +5,7 @@
 export { REVIEW_ALWAYS_LABEL } from './router.js';
 export type { HandlerDeps } from './flows/deps.js';
 export { handleStaleApproval, hasApproval } from './flows/approval.js';
+export { handlePersonReview } from './flows/approvalPeople.js';
 export { costFooter, withBudgetNotice, cleanSummary } from './flows/render.js';
 export { scanSummary } from './flows/context.js';
 export { handleIssueAnalyze } from './flows/analyze.js';

@@ -12,7 +12,8 @@ import { withLock } from './agentRun.js';
 import { settleApproval } from './approval.js';
 import { previousReview, REVIEW_MARKER } from './comments.js';
 import { DISPLAY, type HandlerDeps } from './deps.js';
-import { allowRun } from './limits.js';
+import { allowRun, leftToSpend } from './limits.js';
+import { liveComment } from './live.js';
 import { proveFindings } from './prove.js';
 import { runPasses } from './reviewPasses.js';
 import { publishReview, reviewComment } from './reviewPublish.js';
@@ -55,9 +56,11 @@ async function doPrReview(deps: HandlerDeps, args: ReviewArgs): Promise<void> {
     await octokit.rest.issues.updateComment({ ...target, comment_id: ackId, body });
   }
 
+  const live = deps.liveProgress ? liveComment(deps, { ...target, commentId: ackId }, (progress) => `${body}\n\n${progress}`) : undefined;
   try {
-    await reviewInto(deps, args, ackId, last);
+    await reviewInto(live ? { ...deps, live } : deps, args, ackId, last);
   } catch (err) {
+    await live?.stop();
     // The error goes to the log. The comment only has to stop saying "reviewing".
     const outcome = `${renderIncomplete('an error stopped it, and the details are in the run log')}\n\n${renderReviewed(last)}`;
     await octokit.rest.issues
@@ -148,6 +151,7 @@ async function reviewInto(deps: HandlerDeps, args: ReviewArgs, ackId: number, la
       whole: kept === fullDiff && !scope.only && !args.securityOnly,
       findings,
       ...(passes.incomplete ? { incomplete: passes.incomplete } : {}),
+      leftUsd: leftToSpend(deps, [...passes.results, ...proofs.results]),
     });
   } finally {
     await ws.cleanup();

@@ -20,7 +20,8 @@ hosted App — one install, every repository in the organisation.
 
 The App needs **Contents**, **Issues**, **Pull requests** and **Checks** as
 read & write, and it should subscribe to the Issues, Issue comment, Pull
-request, Pull request review comment, Check suite and Workflow run events.
+request, Pull request review, Pull request review comment, Check suite, Check
+run, Workflow run, Push, Release and Repository dispatch events.
 
 ---
 

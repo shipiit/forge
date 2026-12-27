@@ -67,7 +67,7 @@ export function Comparison() {
           </table>
         </motion.div>
         <p className="mt-4 text-xs text-muted">
-          From each product&rsquo;s public documentation, November 2026. &ldquo;Not documented&rdquo; means the docs do not
+          From each product&rsquo;s public documentation, December 2026. &ldquo;Not documented&rdquo; means the docs do not
           say — not that the feature is absent.
         </p>
       </div>

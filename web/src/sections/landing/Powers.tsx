@@ -35,7 +35,8 @@ export function Powers() {
             </h3>
             <p className="mt-3 max-w-lg text-[15px] leading-relaxed text-muted">
               Forge keeps the pull request ready to merge. It fixes failing CI, answers reviews with commits and replies in
-              their threads, and resolves conflicts with the base branch.
+              their threads, and resolves conflicts with the base branch. With <code className="text-white/75">steward_auto</code> it
+              starts by itself.
             </p>
             <ul className="mt-6 space-y-2.5 text-sm text-white/80">
               {['Never merges, approves or force-pushes', 'Says so when it disagrees with a comment', 'Hands over to a person after ten commits', '/steward stop ends it, even in the middle of a run'].map((t) => (

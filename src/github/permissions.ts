@@ -1,3 +1,4 @@
+import type { ForgeConfig } from '../config.js';
 import { isBot, isMine, whoAmI } from './identity.js';
 import { isNamed } from './names.js';
 import type { OctokitLike } from './pr.js';
@@ -44,6 +45,11 @@ export async function hasWriteAccess(
     log(`permission check failed for ${login} (${err instanceof Error ? err.message : 'unknown'}); not running`);
     return false;
   }
+}
+
+/** The bots an event is let through for. Those the steward answers count for reviews alone. */
+export function botsThatMayStart(eventName: string, config: Pick<ForgeConfig, 'allowedBots' | 'steward' | 'stewardReviewers'>): string[] {
+  return eventName === 'pull_request_review' && config.steward ? [...config.allowedBots, ...config.stewardReviewers] : config.allowedBots;
 }
 
 /**

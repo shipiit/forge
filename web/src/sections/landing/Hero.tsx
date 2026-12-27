@@ -1,6 +1,5 @@
-import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ArrowUpRight, Play } from 'lucide-react';
+import { ArrowDown, Play } from 'lucide-react';
 import { PrPreview } from './pr-preview/PrPreview';
 import { HeroBackdrop } from './HeroBackdrop';
 import { GITHUB } from './motion';
@@ -37,16 +36,16 @@ export function Hero() {
             the pull request is ready to merge.
           </p>
           <div className="mt-9 flex flex-wrap items-center gap-3">
-            <Link to="/github" className="btn btn-ember">
-              Install on GitHub <ArrowUpRight size={15} aria-hidden />
-            </Link>
+            <a href="#start" className="btn btn-ember">
+              Get started <ArrowDown size={15} aria-hidden />
+            </a>
             <a href="#review" className="btn btn-line !rounded-none uppercase tracking-[0.14em]">
               <Play size={13} aria-hidden /> See a review
             </a>
           </div>
           <p className="mt-6 flex items-center gap-2 text-sm text-muted">
             <span className="h-1.5 w-1.5 rounded-full bg-accentWarm" aria-hidden />
-            Self-hosted · your own key · ten providers ·{' '}
+            Self-hosted · your API key or your Claude subscription ·{' '}
             <a href={GITHUB} target="_blank" rel="noopener noreferrer" className="underline-offset-4 hover:text-text hover:underline">
               open source
             </a>

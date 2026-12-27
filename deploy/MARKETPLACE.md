@@ -119,10 +119,14 @@ and why. ShipIT Forge requests the **minimum** needed:
 | **Pull requests** | Read & write | Open PRs and post reviews with inline comments. |
 | **Issues** | Read & write | Read issue details and post progress/result comments. |
 | **Metadata** | Read | Basic repo info (required by all apps). |
-| **Checks** | Read | Read CI/check results when verifying a fix. |
+| **Checks** | Read & write | Read CI results, and post the review, scan and approval checks. |
+| **Actions** | Read & write | Read the logs of failing workflow runs. |
+| **Workflows** | Read & write | Push a fix that changes a workflow file. |
+| **Commit statuses** | Read | Read results from CI systems that use the older status API. |
+| **Dependabot alerts** | Read | Include live advisories in reviews and audits. |
 
 Events it subscribes to: `issues`, `issue_comment`, `pull_request`, `pull_request_review`,
-`pull_request_review_comment`.
+`pull_request_review_comment`, `check_suite`, `check_run`, `workflow_run`, `push`, `release`, `repository_dispatch`.
 
 **What it does *not* do:** it never reads your Actions **secrets**, never force-pushes, never merges
 on its own, and never sends code to anywhere except the LLM provider **you** configured with **your**

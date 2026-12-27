@@ -230,9 +230,11 @@ export class SQLiteRecorder implements Recorder {
   }
 
   /** Throws when the database cannot answer: a cap that cannot be checked must not look like nothing was spent. */
-  spentSince(since: number, repo?: { owner: string; repo: string }): number {
-    const where = repo ? ' AND owner = ? AND repo = ?' : '';
-    const row = this.db.prepare(`SELECT COALESCE(SUM(usd), 0) AS usd FROM runs WHERE started_at >= ?${where}`).get(since, ...(repo ? [repo.owner, repo.repo] : []));
+  spentSince(since: number, repo?: { owner: string; repo: string; pullNumber?: number }): number {
+    // A command in a pull request's conversation is recorded under the same number, as an issue.
+    const pull = repo?.pullNumber === undefined ? [] : [repo.pullNumber, repo.pullNumber];
+    const where = (repo ? ' AND owner = ? AND repo = ?' : '') + (pull.length ? ' AND (pr_number = ? OR issue_number = ?)' : '');
+    const row = this.db.prepare(`SELECT COALESCE(SUM(usd), 0) AS usd FROM runs WHERE started_at >= ?${where}`).get(since, ...(repo ? [repo.owner, repo.repo] : []), ...pull);
     return Number(row?.usd ?? 0);
   }
 

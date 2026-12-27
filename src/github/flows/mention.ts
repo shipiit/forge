@@ -9,45 +9,35 @@ import { skillsFor, watch, progress, pick, prompt, withLock } from './agentRun.j
 import { peopleSaid } from './comments.js';
 import { DISPLAY, type HandlerDeps } from './deps.js';
 import { limitsFor } from './limits.js';
+import { withWorkingComment } from './live.js';
 import { withMcp } from './mcp.js';
 
 const MAX_DISCUSSION = 20_000;
 
-/** Respond to an @mention with a contextual reply (read-only). */
-export function handleMention(
-  deps: HandlerDeps,
-  args: {
-    owner: string;
-    repo: string;
-    issueNumber: number;
-    question: string;
-    defaultBranch: string;
-    /** A skill chosen by the command, e.g. /help selecting how-to. */
-    skill?: string;
-    /** The thread's own text. Without it the agent is answering blind. */
-    issueTitle?: string;
-    issueBody?: string | null;
-  },
-): Promise<void> {
-  return withLock(`mention:${args.owner}/${args.repo}#${args.issueNumber}`, deps.log, () => doMention(deps, args));
+export interface MentionArgs {
+  owner: string;
+  repo: string;
+  issueNumber: number;
+  question: string;
+  defaultBranch: string;
+  /** A skill chosen by the command, e.g. /help selecting how-to. */
+  skill?: string;
+  /** The thread's own text. Without it the agent is answering blind. */
+  issueTitle?: string;
+  issueBody?: string | null;
 }
 
-async function doMention(
-  deps: HandlerDeps,
-  args: {
-    owner: string;
-    repo: string;
-    issueNumber: number;
-    question: string;
-    defaultBranch: string;
-    /** A skill chosen by the command, e.g. /help selecting how-to. */
-    skill?: string;
-    /** The thread's own text. Without it the agent is answering blind. */
-    issueTitle?: string;
-    issueBody?: string | null;
-  },
-): Promise<void> {
-  const { octokit, client, token, log } = deps;
+/** Respond to an @mention with a contextual reply (read-only). */
+export function handleMention(deps: HandlerDeps, args: MentionArgs): Promise<void> {
+  return withLock(`mention:${args.owner}/${args.repo}#${args.issueNumber}`, deps.log, () => {
+    if (deps.liveProgress) return withWorkingComment(deps, args, `👀 **${DISPLAY}** is looking into this.`, (d, finish) => doMention(d, args, finish));
+    const { createComment } = deps.octokit.rest.issues;
+    return doMention(deps, args, async (body) => void (await createComment({ owner: args.owner, repo: args.repo, issue_number: args.issueNumber, body })));
+  });
+}
+
+async function doMention(deps: HandlerDeps, args: MentionArgs, answer: (body: string) => Promise<void>): Promise<void> {
+  const { client, token, log } = deps;
   const ws = await (deps.workspace ?? realWorkspace).clone({ owner: args.owner, repo: args.repo, ref: args.defaultBranch }, token);
   try {
     const repoMap = await buildRepoMap(ws.dir);
@@ -62,12 +52,7 @@ async function doMention(
     const wanted = invocation?.name ?? args.skill ?? deps.skillName;
     const skill = wanted ? skills.get(wanted.toLowerCase()) : undefined;
     if (invocation && !skill) {
-      await octokit.rest.issues.createComment({
-        owner: args.owner,
-        repo: args.repo,
-        issue_number: args.issueNumber,
-        body: `No skill named \`/${invocation.name}\`. Available skills:\n\n${renderSkillList(skills)}`,
-      });
+      await answer(`No skill named \`/${invocation.name}\`. Available skills:\n\n${renderSkillList(skills)}`);
       return;
     }
     const system = skill
@@ -105,12 +90,7 @@ async function doMention(
       }),
     );
     deps.run?.add(result);
-    await octokit.rest.issues.createComment({
-      owner: args.owner,
-      repo: args.repo,
-      issue_number: args.issueNumber,
-      body: result.finalText || `${DISPLAY} could not produce a response.`,
-    });
+    await answer(result.finalText || `${DISPLAY} could not produce a response.`);
   } finally {
     await ws.cleanup();
   }

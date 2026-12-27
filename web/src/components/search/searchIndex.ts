@@ -34,6 +34,13 @@ export const SEARCH_INDEX: SearchEntry[] = [
     keywords: ['install', 'cli', 'local', 'try', 'fake', 'npm', 'clone', 'forge setup', 'forge start', 'forge models', 'forge doctor', 'claude token', 'subscription'],
   },
   {
+    path: '/github#claude-code',
+    section: 'Get started',
+    title: 'Coming from Claude Code',
+    summary: 'What carries over from Claude Code on GitHub, what has another name here, and what Forge does not do yet.',
+    keywords: ['claude code', 'CLAUDE.md', 'migrate', 'switch', 'compare', '@claude', 'hooks', 'plugins', 'pr steward', 'claude approvals'],
+  },
+  {
     path: '/github#install',
     section: 'Get started',
     title: 'Install as a GitHub App',
@@ -94,14 +101,14 @@ export const SEARCH_INDEX: SearchEntry[] = [
     section: 'Capabilities',
     title: 'Steward: look after a pull request',
     summary: 'Fixes failing CI, answers reviews with commits, and resolves conflicts until the pull request is ready.',
-    keywords: ['/steward', 'conflict', 'merge conflict', 'review comments', 'babysit', 'steward_max_pushes'],
+    keywords: ['/steward', 'conflict', 'merge conflict', 'review comments', 'babysit', 'steward_auto', 'steward_reviewers', 'coderabbit', 'bugbot', 'dependabot', 'renovate', 'steward_max_pushes'],
   },
   {
     path: '/github#approvals',
     section: 'Capabilities',
     title: 'Approval policy and signed commits',
     summary: 'Say which pull requests may go in without a reader, and have GitHub sign the commits.',
-    keywords: ['approve', 'approvals', 'auto-approve', 'policy', 'signed commits', 'signed_commits', 'verified', 'signature', 'required check'],
+    keywords: ['approve', 'approvals', 'auto-approve', 'policy', 'rules', 'two people', 'folder', 'questions', 'signed commits', 'signed_commits', 'verified', 'signature', 'required check'],
   },
   {
     path: '/github#history',

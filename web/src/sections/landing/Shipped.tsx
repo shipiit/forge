@@ -7,8 +7,8 @@ export function Shipped() {
     <section id="examples" className="border-t border-white/[0.07] px-7 py-24">
       <div className="mx-auto max-w-7xl">
         <motion.div {...rise}>
-          <h2 className="display text-[clamp(34px,5vw,60px)]">Shipped by <span className="dim">ShipIT Forge.</span></h2>
-          <p className="mt-4 max-w-xl text-muted">Real comments, reviews, and PRs produced end-to-end on live repositories — fixes, security findings, and verified tests.</p>
+          <h2 className="display text-[clamp(34px,5vw,60px)]">What you get <span className="dim">from ShipIT Forge.</span></h2>
+          <p className="mt-4 max-w-xl text-muted">What it leaves on a pull request: fixes, security findings, and tests that ran. These are examples.</p>
         </motion.div>
 
         <div className="mt-12 grid grid-cols-1 gap-6 lg:grid-cols-[1.3fr_1fr]">

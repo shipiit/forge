@@ -1,5 +1,6 @@
-import { maxOutputTokens, type AgentLimits } from '../../agent/loop.js';
+import { maxOutputTokens, type AgentLimits, type AgentResult } from '../../agent/loop.js';
 import { NO_CAP } from '../../util/budget.js';
+import { estimateCost } from '../../util/cost.js';
 import { MemoryRateLimitStore, checkRateLimit, renderRateLimited, repoKey } from '../../util/rateLimit.js';
 import type { HandlerDeps } from './deps.js';
 
@@ -35,6 +36,12 @@ export function limitsFor(deps: HandlerDeps, maxIterations = turnsFor(deps), max
     maxSpendUsd,
     maxWallClockMs: deadlineMs(),
   };
+}
+
+/** USD left of this run's cap, after what its agents have spent. */
+export function leftToSpend(deps: HandlerDeps, results: readonly AgentResult[]): number {
+  const spent = results.reduce((sum, r) => sum + estimateCost(r.usage, r.model ?? deps.client.model).usd, 0);
+  return (deps.spendCapPerRunUsd ?? NO_CAP) - spent;
 }
 
 /**

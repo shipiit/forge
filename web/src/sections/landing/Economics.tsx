@@ -8,10 +8,10 @@ export function Economics() {
       <div className="mx-auto max-w-7xl">
         <motion.div {...rise}>
           <span className="eyebrow eyebrow-ember">Economics</span>
-          <h2 className="display mt-6 text-[clamp(34px,5vw,60px)]">Your key.<br /><span className="dim">No markup.</span></h2>
+          <h2 className="display mt-6 text-[clamp(34px,5vw,60px)]">Your key, or your plan.<br /><span className="dim">No markup.</span></h2>
           <p className="mt-5 max-w-2xl text-muted">
-            Forge tracks its own spend to the token — tokens used, how many came from cache, and
-            the estimated cost. And it works hard to keep that number small.
+            You pay your provider, or use the Claude subscription you already have. Forge records the tokens of every run,
+            how many came from cache and what they cost, and works to keep that number small.
           </p>
         </motion.div>
 

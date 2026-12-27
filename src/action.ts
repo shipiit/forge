@@ -10,7 +10,7 @@ import { closeToOthers, describeSandbox, detectBackend, sandboxMode } from './ag
 import { defaultConfig, type ForgeConfig } from './config.js';
 import { execute, handlerDeps, scopedToken } from './github/execute.js';
 import { octokitOptions } from './github/host.js';
-import { mayTrigger } from './github/permissions.js';
+import { botsThatMayStart, mayTrigger } from './github/permissions.js';
 import { planWork } from './github/plan.js';
 import type { OctokitLike } from './github/pr.js';
 import { loadRepoConfig } from './github/repoConfig.js';
@@ -115,7 +115,7 @@ async function main(): Promise<void> {
     return;
   }
   // A comment or an issue can come from anyone who can see the repository.
-  if (!(await mayTrigger(octokit, eventName, payload, log, config.allowedBots))) {
+  if (!(await mayTrigger(octokit, eventName, payload, log, botsThatMayStart(eventName, config)))) {
     await reportOutcome([], { showCost: false });
     return;
   }
