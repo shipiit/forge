@@ -125,8 +125,11 @@ export function parsePackageLock(text: string): Dep[] {
   return out;
 }
 
-/** `name@1.2.3`, `@scope/name@1.2.3(peer@1.0.0)`, or the v5 `/name/1.2.3_peer`. */
+/** `name@1.2.3`, `@scope/name@1.2.3(peer@1.0.0)`, or the v5 `/name/1.2.3_peer@1.0.0`. */
 function pnpmKey(key: string): { name: string; version: string } | undefined {
+  // First, because the peers in a v5 key may have an `@` of their own.
+  const [, v5Name, v5Version] = /^\/((?:@[^/]+\/)?[^/@]+)\/(\d[^/_(]*)/.exec(key) ?? [];
+  if (v5Name && v5Version) return { name: v5Name, version: v5Version };
   const k = key.replace(/^\//, '').replace(/\(.*$/, '');
   const at = k.lastIndexOf('@');
   if (at > 0) return { name: k.slice(0, at), version: k.slice(at + 1) };

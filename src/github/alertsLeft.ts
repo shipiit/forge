@@ -16,7 +16,11 @@ const plainName = (ecosystem: Ecosystem, name: string): string => (ecosystem ===
 /** An alias is listed under its own name, and then only its address or resolution says which package it is. */
 function sourceName(d: Dep): string | undefined {
   const from = d.resolved?.replace(/%2f/i, '/') ?? '';
-  return (/((?:@[^/]+\/)?[^/]+)\/-\/[^/]+$/.exec(from) ?? /^(@?[^@]+)@npm:/.exec(from))?.[1];
+  // Split and not matched: the address comes from the pull request, and a pattern without a fixed start is slow on a very long one.
+  const end = from.lastIndexOf('/-/');
+  if (end < 0 || from.includes('/', end + 3)) return /^(@?[^@]+)@npm:/.exec(from)?.[1];
+  const [scope = '', name] = from.slice(0, end).split('/').slice(-2);
+  return name && scope.startsWith('@') ? `${scope}/${name}` : (name ?? scope);
 }
 
 function isFixed(alert: unknown, file: string, deps: readonly Dep[]): boolean {

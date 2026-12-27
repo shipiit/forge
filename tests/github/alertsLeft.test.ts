@@ -69,10 +69,43 @@ describe('a package installed under another name', () => {
     ['is fixed when that copy is', fixed + classic('width-cjs@npm:@acme/width@^4.0.0', '4.2.1'), false],
     ['is not taken for another package', fixed + classic('width@^1.0.0', '1.0.0', 'width/-/width'), false],
   ])('%s', async (_, text, stays) => expect(await left({ 'yarn.lock': text }, about)).toBe(stays));
+  it('is read off the address by its last parts only', async () => {
+    const at = (resolved: string) => ({ 'package-lock.json': JSON.stringify({ lockfileVersion: 1, dependencies: { other: { version: '8.1.0', resolved } } }) });
+    expect(await left(at('https://user@host/ws/-/ws-8.1.0.tgz'), alert())).toBe(true);
+    expect(await left(at('https://host/ws/-/deeper/ws-8.1.0.tgz'), alert())).toBe(false);
+  });
+  it('does not take long over an address that was made long', async () => {
+    const text = JSON.stringify({ lockfileVersion: 1, dependencies: { other: { version: '1.0.0', resolved: 'a'.repeat(100_000) } } });
+    const started = performance.now();
+    await left({ 'package-lock.json': text }, alert());
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
   it('stays when an old npm lockfile gives its version as a name', async () => {
     const text = JSON.stringify({ lockfileVersion: 1, dependencies: { 'ws-old': { version: 'npm:ws@8.1.0', resolved: 'https://registry.npmjs.org/ws/-/ws-8.1.0.tgz' } } });
     expect(await left({ 'package-lock.json': text }, alert())).toBe(true);
   });
+});
+
+describe('older pnpm lockfiles', () => {
+  const about = (name: string) => alert({ file: 'pnpm-lock.yaml', name, range: '< 17.0.2' });
+  const pnpm = (...keys: string[]) => `lockfileVersion: 5.4\npackages:\n${keys.map((k) => `\n  ${k}:\n    resolution: {integrity: sha512-x}\n`).join('')}`;
+  it.each<[string, string, string, boolean]>([
+    ['with a peer', '/react-dom/17.0.1_react@17.0.1', 'react-dom', true],
+    ['with a peer that has a scope', '/@acme/dom/17.0.1_@acme+react@17.0.1', '@acme/dom', true],
+    ['with a hash for its peers', '/react-dom/17.0.1_abc123', 'react-dom', true],
+    ['that is fixed', '/react-dom/17.0.2_react@17.0.1', 'react-dom', false],
+  ])('a package %s', async (_, key, name, stays) => expect(await left({ 'pnpm-lock.yaml': pnpm(key) }, about(name))).toBe(stays));
+});
+
+it('never reads a file outside the checkout, whatever the alert calls it', async () => {
+  const outside = path.join(path.dirname(dir), `${path.basename(dir)}-out`);
+  await fs.mkdir(outside);
+  await fs.writeFile(path.join(outside, 'package-lock.json'), lock({ ws: '8.23.0' }));
+  // If it were read, the alert would count as fixed and be gone.
+  for (const file of [`../${path.basename(outside)}/package-lock.json`, path.join(outside, 'package-lock.json')]) expect(await left({}, alert({ file }), [file])).toBe(true);
+  await fs.symlink(outside, path.join(dir, 'linked'));
+  expect(await left({}, alert({ file: 'linked/package-lock.json' }), ['linked/package-lock.json'])).toBe(true);
+  await fs.rm(outside, { recursive: true });
 });
 
 describe('other languages', () => {
