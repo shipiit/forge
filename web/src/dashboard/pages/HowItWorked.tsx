@@ -3,7 +3,7 @@ import { fmtMs, fmtNum, fmtTime, shortModel } from '../../lib/format';
 import { fileUrl, targetUrl } from '../lib/links';
 import { flowName, outputName, triggerName } from '../lib/names';
 import { tokensOf } from '../lib/run';
-import { changedTitle, count, givenTo, noTools, openedTitle, reviewEnd, wasOpened, workOf, type Deed } from '../lib/work';
+import { changedTitle, count, givenTo, noTools, openedTitle, ranTitle, reviewEnd, wasOpened, workOf, type Deed } from '../lib/work';
 import type { RunDetail } from '../types';
 import { Button } from '../ui/Button';
 import { Outside } from '../ui/Outside';
@@ -75,7 +75,7 @@ export function HowItWorked({ detail, onShow }: { detail: RunDetail; onShow: (ta
   ];
   if (work.files.length) steps.push({ title: openedTitle(work.files), body: <><Deeds of={work.files} href={file} />{target && <p className="text-[12px] text-faint">Links open the version on the default branch.</p>}</> });
   if (work.looked.length) steps.push({ title: 'Searched and looked around', body: <Deeds of={work.looked} /> });
-  if (work.ran.length) steps.push({ title: `Ran ${count(work.ran.length, 'command')}`, body: <Deeds of={work.ran} /> });
+  if (work.ran.length) steps.push({ title: ranTitle(work.ran), body: <Deeds of={work.ran} /> });
   // No links: the change is on a branch of its own, and a file's address is on the default one.
   if (work.changed.length) steps.push({ title: changedTitle(work.changed), body: <Deeds of={work.changed} /> });
   if (work.other.length) steps.push({ title: 'Used other tools', body: <Deeds of={work.other} /> });

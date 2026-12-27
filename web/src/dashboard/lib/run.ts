@@ -1,9 +1,24 @@
-import type { ToolCall, Turn } from '../types';
+import { fmtUsd } from '../../lib/format';
+import type { Run, ToolCall, Turn } from '../types';
 
 /** What the model read and wrote. Text it put in the cache was read on the way in, and paid for. */
 export function tokensOf(of: Pick<Turn, 'input_tokens' | 'output_tokens' | 'cache_read' | 'cache_write'>): { read: number; written: number; total: number } {
   const read = of.input_tokens + of.cache_read + of.cache_write;
   return { read, written: of.output_tokens, total: read + of.output_tokens };
+}
+
+/** What a run cost. That is worked out when it ends, so until then there is no number to give. */
+export function costOf(run: Pick<Run, 'status' | 'usd'>, precise = false): string {
+  return run.status === 'running' ? '–' : fmtUsd(run.usd, precise);
+}
+
+const PHASES: Record<string, string> = { main: 'Work', finder: 'Finder', verify: 'Verify', self_review: 'Self-review', plan: 'Plan' };
+
+/** A part of a run that came up again is stored with its number, as `finder#2`. */
+export function phaseName(phase: string): string {
+  const [name = phase, nth] = phase.split('#');
+  if (!Object.hasOwn(PHASES, name)) return phase;
+  return `${PHASES[name]}${nth ? ` #${nth}` : ''}`;
 }
 
 export interface TimelineTurn extends Turn {

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **A pull request that fixes a Dependabot alert is no longer told about it.** GitHub keeps an alert open until the fix is
+  merged, so a review repeated each one on the very pull request that fixed it. It now looks at the versions in that pull
+  request's lockfile, and keeps an alert whenever it cannot be certain.
+- **A run in progress shows the tokens and turns it has used so far.** Both said 0 until the end. Its cost still comes at the
+  end, and until then the run's page and the list of runs show a dash and not $0.00.
+- **Work a fix hands on is counted in its cost.** What its sub-agents used was missing from the run's total, from the cost
+  under the comment, and so from the spend caps.
+- **A `deep` review keeps the turns of all its reviewers.** They overwrote each other, so its timeline showed one of the three.
+- **"Ran 5 commands" counts every time a command ran.** One that ran four times was counted once.
+
 ## 2.6.0
 
 - **The dashboard tells how a run worked.** A run opens on what was asked, what the model was given, the files it opened, what

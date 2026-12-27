@@ -50,18 +50,20 @@ export function mapAlertsToFindings(alerts: unknown[]): ReviewFinding[] {
 
 /**
  * Fetch open Dependabot alerts for the repo (best-effort). Returns [] if the
- * feature is disabled, not permitted, or unavailable — never throws.
+ * feature is disabled, not permitted, or unavailable — never throws. `pick`
+ * chooses among the alerts as GitHub sent them.
  */
 export async function fetchDependabotFindings(
   octokit: OctokitLike,
   owner: string,
   repo: string,
   log: (msg: string) => void = () => {},
+  pick: (alerts: unknown[]) => Promise<unknown[]> = async (alerts) => alerts,
 ): Promise<ReviewFinding[]> {
   try {
     if (!octokit.rest.dependabot?.listAlertsForRepo) return [];
     const res = await octokit.rest.dependabot.listAlertsForRepo({ owner, repo, state: 'open', per_page: 50 });
-    const findings = mapAlertsToFindings(res.data);
+    const findings = mapAlertsToFindings(await pick(res.data));
     if (findings.length) log(`ingested ${findings.length} Dependabot alert(s)`);
     return findings;
   } catch (err) {

@@ -1,12 +1,9 @@
 import { ChevronRight, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import { fmtMs, fmtNum } from '../../lib/format';
-import { timeline, tokensOf, type TimelineTurn } from '../lib/run';
+import { phaseName, timeline, tokensOf, type TimelineTurn } from '../lib/run';
 import type { ToolCall, Turn } from '../types';
 import { Empty } from '../ui/Panel';
-
-const PHASES: Record<string, string> = { main: 'Work', verify: 'Verify', self_review: 'Self-review', plan: 'Plan' };
-const phaseName = (phase: string): string => PHASES[phase] ?? phase;
 
 function Tool({ call }: { call: ToolCall }) {
   return (

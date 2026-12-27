@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import { resolveInside } from '../../agent/tools/jail.js';
 import { inTestFile, mergeFindings, runScanners } from '../../scan/index.js';
+import { alertsLeft } from '../alertsLeft.js';
 import { fetchDependabotFindings } from '../dependabot.js';
 import { renderReviewed, reviewParts, type Reviewed } from '../incremental.js';
 import { fetchPrDiff } from '../prDiff.js';
@@ -127,7 +128,7 @@ async function reviewInto(deps: HandlerDeps, args: ReviewArgs, ackId: number, la
     const findings = scopeFindingsToDiff(mergeFindings(proofs.findings, scanned), scope.diff);
     deps.run?.findings(findings);
     deps.run?.artifact('diff', scope.diff);
-    findings.push(...(await dependabotOn(deps, args, scope.diff)), ...(await sarifFindings(deps, ws.dir)));
+    findings.push(...(await dependabotOn(deps, args, scope.diff, ws.dir)), ...(await sarifFindings(deps, ws.dir)));
 
     await publishReview(deps, {
       args,
@@ -159,13 +160,14 @@ async function reviewInto(deps: HandlerDeps, args: ReviewArgs, ackId: number, la
 }
 
 /**
- * Dependabot alerts on a manifest this pull request touches. They describe the
- * default branch, not this change, so they are pre-existing and never block it.
+ * Dependabot alerts on a manifest this pull request touches and does not fix.
+ * They describe the default branch, not this change, so they are pre-existing
+ * and never block it.
  */
-async function dependabotOn(deps: HandlerDeps, args: ReviewArgs, diff: string): Promise<ReviewFinding[]> {
+async function dependabotOn(deps: HandlerDeps, args: ReviewArgs, diff: string, dir: string): Promise<ReviewFinding[]> {
   const touched = new Set(changedFiles(diff));
-  const alerts = await fetchDependabotFindings(deps.octokit, args.owner, args.repo, deps.log);
-  return alerts.filter((f) => touched.has(f.file)).map((f) => ({ ...f, preExisting: true }));
+  const alerts = await fetchDependabotFindings(deps.octokit, args.owner, args.repo, deps.log, (open) => alertsLeft(dir, touched, open, deps.log));
+  return alerts.map((f) => ({ ...f, preExisting: true }));
 }
 
 /** Static-analysis findings (SARIF) the repository points at, e.g. from CodeQL. */

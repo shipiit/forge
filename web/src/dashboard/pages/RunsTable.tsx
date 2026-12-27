@@ -1,9 +1,9 @@
 import { Link } from 'react-router-dom';
-import { fmtAgo, fmtMs, fmtNum, fmtUsd, fmtWhen, shortModel } from '../../lib/format';
+import { fmtAgo, fmtMs, fmtNum, fmtWhen, shortModel } from '../../lib/format';
 import { useLinks } from '../hooks/useLinks';
 import { targetUrl } from '../lib/links';
 import { flowName, runName } from '../lib/names';
-import { tokensOf } from '../lib/run';
+import { costOf, tokensOf } from '../lib/run';
 import type { Run } from '../types';
 import { StatusBadge } from '../ui/Badge';
 import { Outside } from '../ui/Outside';
@@ -39,7 +39,7 @@ export function RunsTable({ rows, sorting }: { rows: readonly Run[]; sorting?: S
     { key: 'findings', head: 'Findings', align: 'right', from: 'lg', cell: (r) => (r.findings ? fmtNum(r.findings) : <span className="text-faint">–</span>) },
     { key: 'tokens', head: 'Tokens', align: 'right', sort: 'tokens', from: 'lg', cell: (r) => <span className="text-muted">{fmtNum(tokensOf(r).total)}</span> },
     { key: 'took', head: 'Took', align: 'right', sort: 'took', from: 'md', cell: (r) => <span className="text-muted">{r.ended_at ? fmtMs(r.ended_at - r.started_at) : '–'}</span> },
-    { key: 'cost', head: 'Cost', align: 'right', sort: 'cost', from: 'sm', cell: (r) => fmtUsd(r.usd) },
+    { key: 'cost', head: 'Cost', align: 'right', sort: 'cost', from: 'sm', cell: (r) => costOf(r) },
     { key: 'started', head: 'Started', align: 'right', sort: 'started', from: 'sm', cell: (r) => <time dateTime={new Date(r.started_at).toISOString()} title={fmtWhen(r.started_at)} className="text-muted">{fmtAgo(r.started_at)}</time> },
   ];
   return <Table label="Runs" columns={columns} rows={rows} rowKey={(r) => r.id} {...(sorting ? { sorting } : {})} />;

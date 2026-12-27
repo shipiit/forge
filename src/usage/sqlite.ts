@@ -4,7 +4,7 @@ import { gzipSync } from 'node:zlib';
 import path from 'node:path';
 import { redactSecrets } from '../util/resilience.js';
 import { migrate } from './migrate.js';
-import { PRAGMAS, RETENTION_DAYS } from './schema.js';
+import { COUNT_LIVE, PRAGMAS, RETENTION_DAYS } from './schema.js';
 import {
   newId,
   type ArtifactKind,
@@ -87,7 +87,7 @@ export class SQLiteRecorder implements Recorder {
 
   async recordTurn(runId: string, t: TurnRecord): Promise<void> {
     if (!runId) return;
-    this.safe(() =>
+    this.safe(() => {
       this.db
         .prepare(
           `INSERT OR REPLACE INTO turns (id, run_id, phase, idx, started_at, latency_ms,
@@ -108,8 +108,9 @@ export class SQLiteRecorder implements Recorder {
           t.stopReason,
           t.reasoningChars ?? null,
           t.retries ?? 0,
-        ),
-    );
+        );
+      this.db.prepare(COUNT_LIVE).run(runId);
+    });
   }
 
   async recordTool(runId: string, t: ToolRecord): Promise<void> {
@@ -201,13 +202,14 @@ export class SQLiteRecorder implements Recorder {
     }
   }
 
+  /** A run that failed knows of less than its turns did, so a count never goes down. */
   async endRun(runId: string, o: RunOutcome): Promise<void> {
     if (!runId) return;
     this.safe(() =>
       this.db
         .prepare(
-          `UPDATE runs SET ended_at=?, status=?, iterations=?, stopped_by=?, error=?, result_url=?,
-             fell_back_to=?, input_tokens=?, output_tokens=?, cache_read=?, cache_write=?, usd=?, usd_uncached=?
+          `UPDATE runs SET ended_at=?, status=?, iterations=MAX(iterations, ?), stopped_by=?, error=?, result_url=?,
+             fell_back_to=?, input_tokens=MAX(input_tokens, ?), output_tokens=MAX(output_tokens, ?), cache_read=MAX(cache_read, ?), cache_write=MAX(cache_write, ?), usd=?, usd_uncached=?
            WHERE id=?`,
         )
         .run(
