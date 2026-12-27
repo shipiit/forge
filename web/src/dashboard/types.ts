@@ -37,6 +37,7 @@ export interface Run {
   started_at: number;
   ended_at: number | null;
   status: string;
+  host: string;
   owner: string;
   repo: string;
   surface: string;

@@ -45,6 +45,13 @@ export function reviewComment(deps: HandlerDeps, securityOnly: boolean | undefin
   return outcome === undefined ? `${ack}\n\n${REVIEW_MARKER}` : `${REVIEW_MARKER}\n\n${ack}\n\n---\n\n${outcome}`;
 }
 
+/** Where GitHub put what was just posted, if it said so. */
+function addressOf(posted: unknown): string | undefined {
+  const data = typeof posted === 'object' && posted !== null && 'data' in posted ? posted.data : undefined;
+  const url = typeof data === 'object' && data !== null && 'html_url' in data ? data.html_url : undefined;
+  return typeof url === 'string' && url ? url : undefined;
+}
+
 /** Post a review: the check run, the inline comments, then the verdict in Forge's own comment. */
 export async function publishReview(deps: HandlerDeps, r: FinishedReview): Promise<void> {
   const { octokit, client, log } = deps;
@@ -77,7 +84,8 @@ export async function publishReview(deps: HandlerDeps, r: FinishedReview): Promi
     incomplete,
     stillOpen: plan.stillOpen,
   });
-  await octokit.rest.pulls.createReview({ owner: args.owner, repo: args.repo, pull_number: args.pullNumber, ...payload });
+  const url = addressOf(await octokit.rest.pulls.createReview({ owner: args.owner, repo: args.repo, pull_number: args.pullNumber, ...payload }));
+  if (url) deps.run?.output('comment', { url, title: `Review of pull request #${args.pullNumber}` });
 
   const verdict =
     payload.event === 'REQUEST_CHANGES' ? '🔴 requested changes' : incomplete ? '⚠️ did not finish' : '💬 commented (no blocking issues)';

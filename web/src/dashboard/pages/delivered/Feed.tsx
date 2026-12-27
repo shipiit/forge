@@ -5,7 +5,7 @@ import { byDay } from '../../lib/days';
 import { kindLook } from '../../lib/kinds';
 import { flowName, outputName } from '../../lib/names';
 import type { Output } from '../../types';
-import { Outside } from '../Run';
+import { Outside } from '../../ui/Outside';
 
 function Delivery({ o }: { o: Output }) {
   const link = useLinks();

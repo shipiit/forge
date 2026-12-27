@@ -14,7 +14,7 @@ export function runs(db: DatabaseSync, w: Window & { limit?: number; before?: st
 const SORTS = {
   started: 'started_at',
   cost: 'usd',
-  tokens: 'input_tokens + output_tokens + cache_read',
+  tokens: 'input_tokens + output_tokens + cache_read + cache_write',
   took: 'COALESCE(ended_at - started_at, 0)',
   turns: 'iterations',
 };

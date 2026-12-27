@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **The dashboard tells how a run worked.** A run opens on what was asked, what the model was given, the files it opened, what
+  it searched, ran and changed, and what came out. The pull request or issue is one click away, from the list too.
+- **Token counts include text put in the cache.** The dashboard left it out, so a first run looked almost free of tokens. Costs
+  were right.
+- **A run links to the review it posted.**
 - **The steward can start by itself.** `steward_auto` puts new pull requests by people with write access in its care, and
   those of the bots you list once a check fails. Off until you set it. It never takes back one that was stopped.
 - **Approval rules for some folders.** `approvals.rules` asks for a number of people, or a lower line limit, where it covers

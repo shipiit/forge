@@ -1,5 +1,11 @@
 import type { ToolCall, Turn } from '../types';
 
+/** What the model read and wrote. Text it put in the cache was read on the way in, and paid for. */
+export function tokensOf(of: Pick<Turn, 'input_tokens' | 'output_tokens' | 'cache_read' | 'cache_write'>): { read: number; written: number; total: number } {
+  const read = of.input_tokens + of.cache_read + of.cache_write;
+  return { read, written: of.output_tokens, total: read + of.output_tokens };
+}
+
 export interface TimelineTurn extends Turn {
   /** Percent of the whole run. */
   left: number;

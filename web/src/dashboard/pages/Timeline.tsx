@@ -1,7 +1,7 @@
 import { ChevronRight, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import { fmtMs, fmtNum } from '../../lib/format';
-import { timeline, type TimelineTurn } from '../lib/run';
+import { timeline, tokensOf, type TimelineTurn } from '../lib/run';
 import type { ToolCall, Turn } from '../types';
 import { Empty } from '../ui/Panel';
 
@@ -48,7 +48,7 @@ function Row({ turn }: { turn: TimelineTurn }) {
       {open && (
         <div className="px-4 pb-3 md:pl-[52px]">
           <p className="tnum text-[12.5px] text-muted">
-            {fmtNum(turn.input_tokens)} tokens in, {fmtNum(turn.cache_read)} from cache, {fmtNum(turn.output_tokens)} out
+            {fmtNum(tokensOf(turn).read)} tokens read, {fmtNum(turn.cache_read)} of them from cache, {fmtNum(turn.output_tokens)} written
             {turn.retries > 0 && `, ${turn.retries} ${turn.retries === 1 ? 'retry' : 'retries'}`}
           </p>
           {turn.tools.length > 0 && (
