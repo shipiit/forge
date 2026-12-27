@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { triggerName } from '../../web/src/dashboard/lib/names.js';
-import { changedTitle, givenTo, reviewEnd, workOf } from '../../web/src/dashboard/lib/work.js';
+import { changedTitle, givenTo, openedTitle, reviewEnd, workOf } from '../../web/src/dashboard/lib/work.js';
 import type { ToolCall } from '../../web/src/dashboard/types.js';
 
 const call = (name: string, args: unknown, over: Partial<ToolCall> = {}): ToolCall => ({
@@ -44,6 +44,16 @@ describe('what a run did, in the order a person asks', () => {
     expect(workOf([call('read_file', args)]).files).toEqual([{ text: 'read_file', whole: false, times: 1, failed: 0 }]);
   });
 
+  it('unescapes a cut-off command once, so a backslash stays one', () => {
+    const cut = JSON.stringify({ command: `printf "a\\n"\tb\n${'y'.repeat(900)}` }).slice(0, 600);
+    expect(workOf([call('run_bash', cut)]).ran[0]?.text).toMatch(/^printf "a\\n" b y+…$/);
+  });
+
+  it('does not take work handed on for a command', () => {
+    const work = workOf([call('spawn_subagent', { task: 'look at the tests' })]);
+    expect([work.ran, work.other.map((d) => d.text)]).toEqual([[], ['look at the tests']]);
+  });
+
   it('is empty when no tool was used', () => {
     expect(workOf([])).toEqual({ files: [], looked: [], ran: [], changed: [], other: [] });
   });
@@ -64,6 +74,10 @@ describe('what a run says about itself is true', () => {
     expect(changedTitle([deed(3, 2)])).toBe('Changed 1 file');
     expect(changedTitle([deed(2, 2)])).toBe('Tried to change files, and could not');
   });
+  it('counts a file as opened only when it could be', () => {
+    expect(openedTitle([deed(1, 0), deed(1, 1)])).toBe('Opened 1 file');
+    expect(openedTitle([deed(1, 1)])).toBe('Tried to open files, and could not');
+  });
   it('says a review stopped early only when it did', () => {
     const run = { flow: 'review', status: 'ok', stopped_by: 'end' };
     expect(reviewEnd(run, 1)).toBe('It found nothing to report.');
@@ -73,8 +87,9 @@ describe('what a run says about itself is true', () => {
     expect(reviewEnd({ ...run, flow: 'fix' }, 1)).toBeUndefined();
   });
   it('says what the model was given only when there was a model call', () => {
-    expect(givenTo('review', 0)).toBe('Nothing. No model call was recorded.');
-    expect(givenTo('review', 2)).toMatch(/^The change/);
-    expect(givenTo('fix', 2)).toMatch(/^Its instructions/);
+    expect(givenTo('review', 0, 'ok')).toBe('Nothing. No model call was recorded.');
+    expect(givenTo('review', 0, 'running')).toBe('Its first turn has not finished yet.');
+    expect(givenTo('review', 2, 'running')).toMatch(/^The change/);
+    expect(givenTo('fix', 2, 'ok')).toMatch(/^Its instructions/);
   });
 });

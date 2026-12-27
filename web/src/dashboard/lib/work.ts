@@ -47,7 +47,7 @@ function argument(preview: string, key: string): { text: string; whole: boolean 
     if (at < 0) return undefined;
     const [, value, end] = /^((?:[^"\\]|\\.)*)("?)/.exec(preview.slice(at + start.length)) ?? [];
     if (!value) return undefined;
-    const text = value.replace(/\\n/g, ' ').replace(/\\(["\\/])/g, '$1');
+    const text = value.replace(/\\([nrt"\\/])/g, (_, c: string) => ('nrt'.includes(c) ? ' ' : c));
     return end ? { text, whole: true } : { text: `${text}…`, whole: false };
   }
 }
@@ -59,6 +59,8 @@ function subject(call: ToolCall): { text: string; whole: boolean } {
 
 function listOf(call: ToolCall): keyof Work {
   if (FILES.has(call.name)) return 'files';
+  // Work handed on is not a command. What the sub-agent ran is recorded by itself.
+  if (call.name === 'spawn_subagent') return 'other';
   const { kind } = aboutTool(call.name);
   return kind === 'read' ? 'looked' : kind === 'run' ? 'ran' : kind === 'change' ? 'changed' : 'other';
 }
@@ -81,13 +83,21 @@ export function workOf(tools: readonly ToolCall[]): Work {
 
 export const count = (n: number, one: string, many = `${one}s`): string => `${fmtNum(n)} ${n === 1 ? one : many}`;
 
+const succeeded = (deeds: readonly Deed[]): number => deeds.filter((d) => d.times > d.failed).length;
+
+export function openedTitle(files: readonly Deed[]): string {
+  const worked = succeeded(files);
+  return worked ? `Opened ${count(worked, 'file')}` : 'Tried to open files, and could not';
+}
+
 export function changedTitle(changed: readonly Deed[]): string {
-  const worked = changed.filter((d) => d.times > d.failed).length;
+  const worked = succeeded(changed);
   return worked ? `Changed ${count(worked, 'file')}` : 'Tried to change files, and could not';
 }
 
-export function givenTo(flow: string, turns: number): string {
-  if (turns === 0) return 'Nothing. No model call was recorded.';
+/** A turn is stored once it is over, so a run that has none may still be in its first. */
+export function givenTo(flow: string, turns: number, status: string): string {
+  if (turns === 0) return status === 'running' ? 'Its first turn has not finished yet.' : 'Nothing. No model call was recorded.';
   return flow === 'review' ? 'The change, the files it touches, the description and the discussion, all before its first turn.' : 'Its instructions and what was asked, before its first turn.';
 }
 

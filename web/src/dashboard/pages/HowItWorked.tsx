@@ -3,7 +3,7 @@ import { fmtMs, fmtNum, fmtTime, shortModel } from '../../lib/format';
 import { fileUrl, targetUrl } from '../lib/links';
 import { flowName, outputName, triggerName } from '../lib/names';
 import { tokensOf } from '../lib/run';
-import { changedTitle, count, givenTo, reviewEnd, workOf, type Deed } from '../lib/work';
+import { changedTitle, count, givenTo, openedTitle, reviewEnd, workOf, type Deed } from '../lib/work';
 import type { RunDetail } from '../types';
 import { Button } from '../ui/Button';
 import { Outside } from '../ui/Outside';
@@ -63,7 +63,7 @@ export function HowItWorked({ detail, onShow }: { detail: RunDetail; onShow: (ta
       title: 'What it was given',
       body: (
         <>
-          <p>{givenTo(run.flow, turns.length)}</p>
+          <p>{givenTo(run.flow, turns.length, run.status)}</p>
           <div className="flex flex-wrap gap-2">
             {conversation && <Button onClick={() => onShow(conversation.id)}>Read every word</Button>}
             {diff && <Button onClick={() => onShow(diff.id)}>See the change</Button>}
@@ -72,7 +72,7 @@ export function HowItWorked({ detail, onShow }: { detail: RunDetail; onShow: (ta
       ),
     },
   ];
-  if (work.files.length) steps.push({ title: `Opened ${count(work.files.length, 'file')}`, body: <Deeds of={work.files} href={file} /> });
+  if (work.files.length) steps.push({ title: openedTitle(work.files), body: <Deeds of={work.files} href={file} /> });
   if (work.looked.length) steps.push({ title: 'Searched and looked around', body: <Deeds of={work.looked} /> });
   if (work.ran.length) steps.push({ title: `Ran ${count(work.ran.length, 'command')}`, body: <Deeds of={work.ran} /> });
   if (work.changed.length) steps.push({ title: changedTitle(work.changed), body: <Deeds of={work.changed} href={file} /> });
