@@ -11,9 +11,9 @@ import type { FindingDetail } from '../types';
 import { SeverityBadge, Tag } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Fact } from '../ui/Fact';
+import { Outside } from '../ui/Outside';
 import { Shown } from '../ui/Panel';
 import { Sheet } from '../ui/Sheet';
-import { Outside } from './Run';
 
 function CopyButton({ text }: { text: string }) {
   const [done, setDone] = useState<'copied' | 'refused'>();

@@ -6,7 +6,7 @@ import { useApi } from '../hooks/useApi';
 import { useBefore } from '../hooks/useBefore';
 import { useLinks } from '../hooks/useLinks';
 import { useView } from '../hooks/useView';
-import { change, successRate } from '../lib/measure';
+import { cacheShare, change, successRate } from '../lib/measure';
 import { flowName, outputName } from '../lib/names';
 import { FilterBar } from '../shell/FilterBar';
 import { Page } from '../shell/Page';
@@ -28,7 +28,7 @@ function Headline() {
       {(s) => {
         const rate = successRate(s);
         const perRun = (x: Summary | undefined) => (x?.runs ? x.usd / x.runs : undefined);
-        const read = s.cacheRead + s.inputTokens;
+        const cached = cacheShare(s);
         return (
           <KpiRow>
             <Kpi label="Spend" value={fmtUsd(s.usd)} change={change(s.usd, previous?.usd)} against={against} note={`${fmtUsd(s.saved)} saved by caching`} />
@@ -36,7 +36,7 @@ function Headline() {
             <Kpi label="Success rate" value={rate === undefined ? '–' : fmtPct(rate * 100)} change={change(rate, previous && successRate(previous))} good="up" against={against} note={`${fmtNum(s.failed)} failed`} />
             <Kpi label="Cost per run" value={fmtUsd(perRun(s) ?? 0)} change={change(perRun(s), perRun(previous))} good="down" against={against} note="on average" />
             <Kpi label="Typical time" value={fmtMs(s.medianMs)} change={change(s.medianMs, previous?.medianMs)} good="down" against={against} note={`slowest 5% over ${fmtMs(s.p95Ms)}`} />
-            <Kpi label="Read from cache" value={read ? fmtPct((s.cacheRead / read) * 100) : '–'} note={`saved ${fmtUsd(s.saved)}`} />
+            <Kpi label="Read from cache" value={cached === undefined ? '–' : fmtPct(cached * 100)} note={`saved ${fmtUsd(s.saved)}`} />
           </KpiRow>
         );
       }}

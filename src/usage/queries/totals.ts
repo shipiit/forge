@@ -99,7 +99,7 @@ export function daily(db: DatabaseSync, w: Window, now = Date.now()): Row[] {
     db,
     `SELECT date(started_at / 1000, 'unixepoch') day,
             COUNT(*) runs, SUM(usd) usd,
-            SUM(input_tokens + output_tokens + cache_read) tokens,
+            SUM(input_tokens + output_tokens + cache_read + cache_write) tokens,
             SUM(status='failed') failed
        FROM runs ${sql}
       GROUP BY day ORDER BY day`,
@@ -108,7 +108,7 @@ export function daily(db: DatabaseSync, w: Window, now = Date.now()): Row[] {
 }
 
 const MEASURES = `COUNT(*) runs, SUM(usd) usd, SUM(usd_uncached) usd_uncached,
-            SUM(input_tokens + output_tokens + cache_read) tokens,
+            SUM(input_tokens + output_tokens + cache_read + cache_write) tokens,
             SUM(status='ok') ok, SUM(status='failed') failed, SUM(status='skipped') skipped`;
 
 /** The same measures over time, optionally split by a dimension. Buckets with no runs are not in it. */

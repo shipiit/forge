@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { apiQuery, clearFilter, DEFAULTS, readFilters, withFilters } from '../../web/src/dashboard/lib/filters.js';
 import { bucketsFor, niceMax, pivot, slotsFor, type SeriesRow } from '../../web/src/dashboard/lib/series.js';
-import { fileUrl, safeUrl } from '../../web/src/dashboard/lib/links.js';
+import { fileUrl, safeUrl, targetUrl } from '../../web/src/dashboard/lib/links.js';
 import { basePath, tokenFromHash } from '../../web/src/dashboard/lib/address.js';
 import { fmtMs, fmtUsd, shortModel } from '../../web/src/lib/format.js';
-import { change, successRate } from '../../web/src/dashboard/lib/measure.js';
-import { readTranscript, timeline } from '../../web/src/dashboard/lib/run.js';
+import { cacheShare, change, successRate } from '../../web/src/dashboard/lib/measure.js';
+import { readTranscript, timeline, tokensOf } from '../../web/src/dashboard/lib/run.js';
 
 const row = (bucket: string, key: string | null, usd: number): SeriesRow => ({ bucket, key, usd, runs: 1, ok: 1, failed: 0, skipped: 0, tokens: 0, usd_uncached: usd });
 const NOW = Date.UTC(2026, 5, 15, 12);
@@ -93,6 +93,26 @@ describe('links out of stored data', () => {
   it('point at the file, escaped, on the host the run was on', () => {
     expect(fileUrl({ owner: 'a', repo: 'b', file: 'src/x y#.ts', line: 9, start_line: 4, result_url: 'https://ghe.corp/a/b/pull/1' })).toBe('https://ghe.corp/a/b/blob/HEAD/src/x%20y%23.ts#L4-L9');
     expect(fileUrl({ owner: 'a', repo: 'b', file: 'x', line: null, start_line: null, result_url: null })).toBe('https://github.com/a/b/blob/HEAD/x');
+    // A path is whatever the model asked for. It can only ever be a path.
+    for (const file of ['javascript:alert(1)', '//evil.example', 'data:text/html,<script>']) {
+      const url = fileUrl({ owner: 'a', repo: 'b', file, line: null, start_line: null, result_url: 'javascript:alert(1)' });
+      expect(new URL(url).origin).toBe('https://github.com');
+      expect(url).not.toContain('<');
+    }
+  });
+});
+
+describe('the pull request or issue a run worked on', () => {
+  const run = { host: 'github.com', owner: 'acme', repo: 'web', pr_number: null, issue_number: null };
+  it('opens on the host the run was on', () => {
+    expect(targetUrl({ ...run, pr_number: 42 })).toBe('https://github.com/acme/web/pull/42');
+    expect(targetUrl({ ...run, issue_number: 7 })).toBe('https://github.com/acme/web/issues/7');
+    expect(targetUrl({ ...run, host: 'ghe.corp', pr_number: 1, issue_number: 1 })).toBe('https://ghe.corp/acme/web/pull/1');
+  });
+  it('has no address when there is no number, or the run was on somebody\'s own machine', () => {
+    expect(targetUrl(run)).toBeUndefined();
+    expect(targetUrl({ ...run, host: 'local', pr_number: 3 })).toBeUndefined();
+    expect(targetUrl({ ...run, host: 'evil.example/x?', pr_number: 3 })).toBeUndefined();
   });
 });
 
@@ -121,6 +141,10 @@ describe('measures', () => {
     expect(successRate({ ok: 9, failed: 1 })).toBeCloseTo(0.9);
     expect(successRate({ ok: 0, failed: 0 })).toBeUndefined();
   });
+  it('count what was put in the cache as read, for one run and for all of them', () => {
+    expect(cacheShare({ cacheRead: 10, cacheWrite: 88, inputTokens: 2 })).toBeCloseTo(0.1);
+    expect(cacheShare({ cacheRead: 0, cacheWrite: 0, inputTokens: 0 })).toBeUndefined();
+  });
   it('compare only with a period that had something in it', () => {
     expect(change(12, 10)).toEqual({ pct: 20, dir: 'up' });
     expect(change(5, 10)).toEqual({ pct: 50, dir: 'down' });
@@ -131,6 +155,10 @@ describe('measures', () => {
 });
 
 describe('one run', () => {
+  it('counts what it put in the cache as read: the model read that too', () => {
+    expect(tokensOf({ input_tokens: 2, output_tokens: 4, cache_read: 10, cache_write: 4621 })).toEqual({ read: 4633, written: 4, total: 4637 });
+    expect(tokensOf({ input_tokens: 0, output_tokens: 0, cache_read: 0, cache_write: 0 }).total).toBe(0);
+  });
   const turn = (phase: string, idx: number, started_at: number, latency_ms: number) => ({ phase, idx, started_at, latency_ms, input_tokens: 1, output_tokens: 1, cache_read: 0, cache_write: 0, stop_reason: 'end', retries: 0 });
   it('is laid out in the order it happened, with each turn\'s tools', () => {
     const out = timeline([turn('verify', 1, 3000, 1000), turn('main', 1, 0, 2000)], [{ phase: 'main', turn_idx: 1, name: 'grep', duration_ms: 5, ok: 1, error: null, args_preview: null, output_bytes: 1 }]);

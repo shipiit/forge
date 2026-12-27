@@ -3,7 +3,7 @@ import { fmtAgo, fmtNum, fmtPct, fmtUsd, shortModel } from '../../lib/format';
 import { useApi } from '../hooks/useApi';
 import { useLinks } from '../hooks/useLinks';
 import { useView } from '../hooks/useView';
-import { successRate } from '../lib/measure';
+import { cacheShare, successRate } from '../lib/measure';
 import { flowName } from '../lib/names';
 import { FilterBar } from '../shell/FilterBar';
 import { Page } from '../shell/Page';
@@ -31,12 +31,12 @@ function Caching() {
   return (
     <Shown of={summary} lines={2}>
       {(s) => {
-        const read = s.cacheRead + s.inputTokens;
+        const cached = cacheShare(s);
         return (
           <KpiRow>
             <Kpi label="Spent" value={fmtUsd(s.usd)} note={`over ${fmtNum(s.runs)} runs`} />
             <Kpi label="Without caching" value={fmtUsd(s.usdUncached)} note={s.usdUncached ? `caching took off ${fmtPct((s.saved / s.usdUncached) * 100, 0)}` : undefined} />
-            <Kpi label="Read from cache" value={read ? fmtPct((s.cacheRead / read) * 100) : '–'} note={`${fmtNum(s.cacheRead)} tokens`} />
+            <Kpi label="Read from cache" value={cached === undefined ? '–' : fmtPct(cached * 100)} note={`${fmtNum(s.cacheRead)} tokens`} />
             <Kpi label="Read fresh" value={fmtNum(s.inputTokens)} note="tokens" />
             <Kpi label="Put in cache" value={fmtNum(s.cacheWrite)} note="tokens" />
             <Kpi label="Written" value={fmtNum(s.outputTokens)} note="tokens" />

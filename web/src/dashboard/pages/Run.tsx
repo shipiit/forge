@@ -4,14 +4,17 @@ import { Link, useParams } from 'react-router-dom';
 import { fmtMs, fmtNum, fmtPct, fmtUsd, fmtWhen, shortModel } from '../../lib/format';
 import { useApi } from '../hooks/useApi';
 import { useLinks } from '../hooks/useLinks';
-import { safeUrl } from '../lib/links';
+import { targetUrl } from '../lib/links';
 import { flowName, outputName, runName } from '../lib/names';
+import { tokensOf } from '../lib/run';
 import { Page } from '../shell/Page';
-import type { Artifact, Output, RunDetail } from '../types';
+import type { Artifact, Output, Run as RunRow, RunDetail } from '../types';
 import { SeverityBadge, StatusBadge, Tag } from '../ui/Badge';
 import { Kpi, KpiRow } from '../ui/Kpi';
 import { Empty, Panel, Shown } from '../ui/Panel';
+import { Outside } from '../ui/Outside';
 import { Segmented } from '../ui/Segmented';
+import { HowItWorked } from './HowItWorked';
 import { StoredFile } from './StoredFile';
 import { Timeline } from './Timeline';
 
@@ -23,23 +26,24 @@ const FILES: Record<string, { label: string; ext: string }> = {
 };
 const fileLabel = (a: Artifact): string => FILES[a.kind]?.label ?? a.kind;
 
+const targetName = (run: RunRow): string | undefined => (run.pr_number ? `Pull request #${run.pr_number}` : run.issue_number ? `Issue #${run.issue_number}` : undefined);
+
+function OpenOnGitHub({ run }: { run: RunRow }) {
+  const url = targetUrl(run);
+  if (!url) return null;
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line/[0.12] bg-panel px-3 text-[13px] font-medium transition-colors hover:border-line/25 hover:bg-panelStrong">
+      Open {targetName(run)?.toLowerCase()} <ExternalLink aria-hidden className="h-3.5 w-3.5" />
+    </a>
+  );
+}
+
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="min-w-0">
       <dt className="text-[12.5px] text-muted">{label}</dt>
       <dd className="mt-0.5 break-words text-[13.5px]">{children}</dd>
     </div>
-  );
-}
-
-export function Outside({ url, children }: { url: string | null; children: ReactNode }) {
-  const safe = safeUrl(url);
-  if (!safe) return <>{children}</>;
-  return (
-    <a href={safe} target="_blank" rel="noopener noreferrer" className="inline-flex max-w-full items-center gap-1 rounded underline decoration-line/30 underline-offset-2 hover:decoration-current">
-      <span className="truncate">{children}</span>
-      <ExternalLink aria-label="(opens GitHub)" className="h-3 w-3 shrink-0" />
-    </a>
   );
 }
 
@@ -77,11 +81,11 @@ function Delivered({ outputs }: { outputs: Output[] }) {
 
 function Body({ detail }: { detail: RunDetail }) {
   const { run, turns, tools, findings, outputs, artifacts } = detail;
-  const [tab, setTab] = useState('timeline');
-  const number = run.pr_number ?? run.issue_number;
-  const read = run.cache_read + run.input_tokens;
+  const [tab, setTab] = useState('how');
+  const tokens = tokensOf(run);
   const file = artifacts.find((a) => a.id === tab);
   const tabs = [
+    { value: 'how', label: 'How it worked' },
     { value: 'timeline', label: `Timeline ${turns.length}` },
     { value: 'findings', label: `Findings ${findings.length}` },
     { value: 'delivered', label: `Delivered ${outputs.length}` },
@@ -99,15 +103,15 @@ function Body({ detail }: { detail: RunDetail }) {
         <Kpi label="Result" value={<span className="text-[15px] font-medium"><StatusBadge status={run.status} /></span>} note={run.stopped_by && run.stopped_by !== 'end' ? `stopped by ${run.stopped_by}` : undefined} />
         <Kpi label="Cost" value={fmtUsd(run.usd, true)} note={`${fmtUsd(run.usd_uncached, true)} without caching`} />
         <Kpi label="Took" value={run.ended_at ? fmtMs(run.ended_at - run.started_at) : '–'} note={`${run.iterations} ${run.iterations === 1 ? 'turn' : 'turns'}`} />
-        <Kpi label="Tokens" value={fmtNum(read + run.output_tokens)} note={`${fmtNum(run.output_tokens)} written`} />
-        <Kpi label="From cache" value={read ? fmtPct((run.cache_read / read) * 100) : '–'} note="of what it read" />
+        <Kpi label="Tokens" value={fmtNum(tokens.total)} note={`${fmtNum(tokens.written)} written`} />
+        <Kpi label="From cache" value={tokens.read ? fmtPct((run.cache_read / tokens.read) * 100) : '–'} note="of what it read" />
         <Kpi label="Tool calls" value={fmtNum(tools.length)} note={`${tools.filter((t) => !t.ok).length} failed`} />
       </KpiRow>
       <Panel>
         <dl className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <Fact label="Repository">{run.owner}/{run.repo}</Fact>
           <Fact label="For">
-            <Outside url={run.result_url}>{number ? `${run.pr_number ? 'Pull request' : 'Issue'} #${number}` : run.result_url ? 'Result' : '–'}</Outside>
+            <Outside url={targetUrl(run) ?? run.result_url}>{targetName(run) ?? (run.result_url ? 'Result' : '–')}</Outside>
           </Fact>
           <Fact label="Started">{fmtWhen(run.started_at)}</Fact>
           <Fact label="Set off by">{[run.actor, run.trigger].filter(Boolean).join(', ')}</Fact>
@@ -118,6 +122,7 @@ function Body({ detail }: { detail: RunDetail }) {
         </dl>
       </Panel>
       <Panel title="What happened" action={<Segmented label="Show" options={tabs} value={tab} onChange={setTab} />} flush>
+        {tab === 'how' && <HowItWorked detail={detail} onShow={setTab} />}
         {tab === 'timeline' && <Timeline turns={turns} tools={tools} />}
         {tab === 'findings' && <Findings detail={detail} />}
         {tab === 'delivered' && <Delivered outputs={outputs} />}
@@ -134,6 +139,7 @@ export function Run() {
   return (
     <Page
       title={detail.data ? `${flowName(detail.data.run.flow)} · ${runName(id)}` : runName(id)}
+      action={detail.data && <OpenOnGitHub run={detail.data.run} />}
       before={
         <Link to={link('/runs')} className="mb-1 inline-flex items-center gap-0.5 rounded text-[13px] text-muted hover:text-text">
           <ChevronLeft aria-hidden className="h-3.5 w-3.5" /> Runs

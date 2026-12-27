@@ -42,6 +42,15 @@ describe('the same filters mean the same thing everywhere', () => {
 });
 
 describe('a page of runs', () => {
+  it('counts tokens put in the cache, in the order and in every total', async () => {
+    const usage = (cacheWriteTokens: number, inputTokens: number) => ({ usage: { inputTokens, outputTokens: 4, cacheReadTokens: 0, cacheWriteTokens } });
+    await s.run({ actor: 'cached' }, usage(4621, 2));
+    await s.run({ actor: 'plain' }, usage(0, 900));
+    expect((await s.get('/api/runs/search?sort=tokens')).json.rows.map((r: { actor: string }) => r.actor)).toEqual(['cached', 'plain']);
+    expect((await s.get('/api/breakdown?by=actor')).json.map((r: { key: string; tokens: number }) => [r.key, r.tokens]).sort()).toEqual([['cached', 4627], ['plain', 904]]);
+    expect((await s.get('/api/series')).json.reduce((n: number, r: { tokens: number }) => n + r.tokens, 0)).toBe(5531);
+  });
+
   it('sorts the whole set before it cuts a page, and says how many there are', async () => {
     for (const usd of [1, 9, 4, 7]) await s.run({}, { usd });
     const page = async (extra: string) => (await s.get(`/api/runs/search?limit=2${extra}`)).json;
